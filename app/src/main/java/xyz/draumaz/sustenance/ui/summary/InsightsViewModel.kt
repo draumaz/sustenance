@@ -50,6 +50,11 @@ class InsightsViewModel(
 
     // Raw daily series per metric (null until first load completes).
     private val series = MutableStateFlow<Map<Metric, List<SeriesPoint>>?>(null)
+    /**
+     * Each metric's total yesterday up to this time of day, the "vs yesterday" baseline while
+     * today is under way (see WeeklyStat.yesterdaySoFarValue).
+     */
+    private val yesterdaySoFar = MutableStateFlow<Map<Metric, Float>>(emptyMap())
     /** The Net Carb mode [series] was read in, so the stats never mix one mode's carbs with the other's title. */
     private val seriesNetCarbs = MutableStateFlow(false)
     private val todayLogs = MutableStateFlow<List<NutritionRecord>>(emptyList())
@@ -59,7 +64,7 @@ class InsightsViewModel(
     private val _refreshing = MutableStateFlow(value = false)
     val refreshing = _refreshing.asStateFlow()
 
-    val state = combine(series, seriesNetCarbs, todayLogs, goalsRepo.goals) { seriesByMetric, netCarbs, logs, goals ->
+    val state = combine(series, seriesNetCarbs, todayLogs, goalsRepo.goals, yesterdaySoFar) { seriesByMetric, netCarbs, logs, goals, soFar ->
         if (seriesByMetric == null) {
             InsightsState(loading = true)
         } else {
@@ -128,6 +133,7 @@ class InsightsViewModel(
                     perDay = pts.takeLast(7),
                     todayValue = today,
                     yesterdayValue = yesterday,
+                    yesterdaySoFarValue = soFar[metric],
                     goal = goal,
                     insight = insight
                 )
@@ -219,10 +225,14 @@ class InsightsViewModel(
             val granted = runCatchingCancellable { manager.grantedPermissions() }.getOrDefault(emptySet())
             val metrics = GoalCatalog.metrics.filter { manager.permissionFor(it) in granted }
             val netCarbs = settings.ketoMode.first()
-            val seriesMap = coroutineScope {
-                metrics.map { metric ->
+            val (seriesMap, soFarMap) = coroutineScope {
+                val seriesJob = metrics.map { metric ->
                     async { metric to runCatchingCancellable { manager.readDailySeries(metric, 7, netCarbs = netCarbs) }.getOrDefault(emptyList()) }
-                }.awaitAll().toMap()
+                }
+                val soFarJob = metrics.map { metric ->
+                    async { runCatchingCancellable { manager.readYesterdaySoFar(metric, netCarbs) }.getOrNull()?.let { metric to it } }
+                }
+                seriesJob.awaitAll().toMap() to soFarJob.awaitAll().filterNotNull().toMap()
             }
             // Logs before the series: the first state with stats then already has today's food,
             // so the AI summary card doesn't blink out and back in on the first load.
@@ -240,6 +250,7 @@ class InsightsViewModel(
                 todayLogs.value = today
             }
             seriesNetCarbs.value = netCarbs
+            yesterdaySoFar.value = soFarMap
             series.value = seriesMap
 
             if (showIndicator) delay(500.milliseconds)

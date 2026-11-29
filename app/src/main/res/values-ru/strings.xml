@@ -86,7 +86,7 @@
     <string name="insights_summary_collapse">Свернуть</string>
     <string name="new_label">Новое</string>
     <string name="steady_label">Стабильно</string>
-    <string name="vs_yesterday">%d%% по сравнению со вчера</string>
+    <string name="vs_yesterday">%d%% к этому времени вчера</string>
     <string name="nothing_here">Здесь пока ничего нет</string>
     <string name="grant_access_prompt">Разрешите доступ к данным о питании в Health Connect, чтобы увидеть аналитику.</string>
     <string name="edit_goal_desc">Изменить цель</string>

@@ -88,7 +88,7 @@
     <string name="insights_summary_collapse">Show less</string>
     <string name="new_label">New</string>
     <string name="steady_label">Steady</string>
-    <string name="vs_yesterday">%d%% vs yesterday</string>
+    <string name="vs_yesterday">%d%% vs this time yesterday</string>
     <string name="nothing_here">Nothing here yet</string>
     <string name="grant_access_prompt">Allow nutrition access in Health Connect to see insights.</string>
     <string name="edit_goal_desc">Edit goal</string>

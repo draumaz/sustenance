@@ -11,6 +11,7 @@ import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
+import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ChangesTokenRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
@@ -696,6 +697,40 @@ class HealthConnectManager(internal val context: Context) {
      */
     suspend fun readDailySeries(metric: Metric, days: Int, dateOffset: Int = 0, netCarbs: Boolean = false): List<SeriesPoint> =
         if (metric.kind == MetricKind.DAILY_TOTAL) series(metric, days, dateOffset, netCarbs) else emptyList()
+
+    /**
+     * A daily total's value yesterday from midnight up to this time of day, for comparing a
+     * day still under way with yesterday at the same point rather than yesterday's whole day
+     * (which made every morning read as "-100% vs yesterday"). Null for LATEST metrics.
+     */
+    suspend fun readYesterdaySoFar(metric: Metric, netCarbs: Boolean = false): Float? {
+        if (metric.kind != MetricKind.DAILY_TOTAL) return null
+        return when {
+            metric == Metric.CALORIC_BALANCE -> coroutineScope {
+                val energy = async { totalSoFarYesterday(Metric.TOTAL_CALORIES) }
+                val food = async { totalSoFarYesterday(Metric.FOOD) }
+                energy.await() - food.await()
+            }
+            metric == Metric.CARBS && netCarbs -> coroutineScope {
+                // Fiber best effort, as in netCarbsSeries.
+                val fiber = async { runCatchingCancellable { totalSoFarYesterday(Metric.FIBER) }.getOrDefault(0f) }
+                (totalSoFarYesterday(Metric.CARBS) - fiber.await()).coerceAtLeast(0f)
+            }
+            else -> totalSoFarYesterday(metric)
+        }
+    }
+
+    private suspend fun totalSoFarYesterday(metric: Metric): Float {
+        val agg = aggregateMetricFor(metric) ?: return 0f
+        val now = LocalDateTime.now().minusDays(1)
+        val result = client.aggregate(
+            AggregateRequest(
+                metrics = setOf(agg),
+                timeRangeFilter = TimeRangeFilter.between(now.toLocalDate().atStartOfDay(), now),
+            )
+        )
+        return extract(result, metric)
+    }
 
     // ---- Series builders -----------------------------------------------------------------------
 
