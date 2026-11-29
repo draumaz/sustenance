@@ -201,12 +201,15 @@ class HealthConnectManager(internal val context: Context) {
     // ---- Dashboard -----------------------------------------------------------------------------
 
     /**
-     * The food goal implied by a caloric-balance goal on a given day: energy burned that day minus
-     * the target balance. Null when there's no balance goal or no energy data for the day yet.
+     * The food goal implied by a caloric-balance goal on a given day: the day's energy burned
+     * minus the target balance. Today's burn is projected (see [projectedDayBurn]), so the goal
+     * is what the whole day allows rather than 0 until enough has been burned. Null when there's
+     * no balance goal or no energy data.
      */
     suspend fun foodGoalForBalance(balanceGoal: Float, dateOffset: Int): Float? {
         if (balanceGoal == 0f) return null
-        val energyOnDay = readDailySeries(Metric.TOTAL_CALORIES, 1, dateOffset).lastOrNull()?.value ?: 0f
+        val days = readDailySeries(Metric.TOTAL_CALORIES, 1 + BurnHistoryDays, dateOffset).map { it.value }
+        val energyOnDay = if (dateOffset == 0) projectedDayBurn(days) else days.lastOrNull() ?: 0f
         return if (energyOnDay > 0) (energyOnDay - balanceGoal).coerceAtLeast(0f) else null
     }
 
@@ -309,8 +312,10 @@ class HealthConnectManager(internal val context: Context) {
         val foodGoal = food.goal ?: return summaries
         if (!food.hasData) return summaries
         val diff = foodGoal - (food.spark.lastOrNull() ?: 0f)
-        val label = context.getString(if (diff >= 0f) R.string.left else R.string.over)
-        val suffix = " (${Metric.FOOD.formatValue(abs(diff))} $label)"
+        // Say whose budget this is: "(5 over)" next to a balance read as the balance being over.
+        val label = context.getString(if (diff >= 0f) R.string.left_to_eat else R.string.over)
+        val unit = context.getString(Metric.FOOD.unitRes)
+        val suffix = " (${Metric.FOOD.formatValue(abs(diff))} $unit $label)"
         return summaries.map {
             if (it.metric == Metric.CALORIC_BALANCE && it.hasData) it.copy(value = it.value + suffix) else it
         }
@@ -914,6 +919,24 @@ class HealthConnectManager(internal val context: Context) {
     }
 
     companion object {
+        /**
+         * Finished days whose burn sets today's projected burn: the rest of the week Insights
+         * reads (7 days with today), so it projects from the same days and shows the same goal.
+         */
+        const val BurnHistoryDays = 6
+
+        /**
+         * Today's energy burn for the food goal, from daily burns oldest to newest ending with
+         * today's so far: the greater of the burn so far and the finished days' average (days
+         * with a burn only). Burn so far alone was below the deficit until the afternoon, so the
+         * goal read 0 kcal all morning and every bite counted as "over".
+         */
+        fun projectedDayBurn(burns: List<Float>): Float {
+            val soFar = burns.lastOrNull() ?: return 0f
+            val typical = burns.dropLast(1).filter { it > 0f }.takeIf { it.isNotEmpty() }?.average()?.toFloat() ?: 0f
+            return maxOf(soFar, typical)
+        }
+
         // Reading from a background context (widgets, WorkManager) is blocked by Health Connect
         // without this. Older-than-30-days reads need the history permission.
         const val PERMISSION_READ_IN_BACKGROUND = "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"

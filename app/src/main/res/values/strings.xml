@@ -172,6 +172,8 @@
     <string name="no_data">No data</string>
     <string name="over">over</string>
     <string name="left">left</string>
+    <!-- After the food budget left on the caloric balance tile: "(1,200 kcal left to eat)". -->
+    <string name="left_to_eat">left to eat</string>
     <string name="prior">Prior: %s</string>
     <string name="surplus">surplus</string>
     <string name="deficit">deficit</string>

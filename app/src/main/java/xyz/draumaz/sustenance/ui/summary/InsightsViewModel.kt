@@ -79,7 +79,10 @@ class InsightsViewModel(
                 if (metric == Metric.FOOD) {
                     val deficitAmount = goals[Metric.CALORIC_BALANCE] ?: 0f
                     if (deficitAmount > 0) {
-                        val energyToday = seriesByMetric[Metric.TOTAL_CALORIES]?.last()?.value ?: 0f
+                        // Projected as on the dashboard, so both show the same food goal.
+                        val energyToday = HealthConnectManager.projectedDayBurn(
+                            seriesByMetric[Metric.TOTAL_CALORIES]?.map { it.value }.orEmpty()
+                        )
                         if (energyToday > 0) {
                             goal = (energyToday - deficitAmount).coerceAtLeast(0f)
                         }

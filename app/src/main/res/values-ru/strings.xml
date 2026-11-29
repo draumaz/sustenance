@@ -172,6 +172,8 @@
     <string name="no_data">Нет данных</string>
     <string name="over">превышение</string>
     <string name="left">осталось</string>
+    <!-- After the food budget left on the caloric balance tile: "(1,200 kcal left to eat)". -->
+    <string name="left_to_eat">можно съесть</string>
     <string name="prior">Ранее: %s</string>
     <string name="surplus">избыток</string>
     <string name="deficit">дефицит</string>
