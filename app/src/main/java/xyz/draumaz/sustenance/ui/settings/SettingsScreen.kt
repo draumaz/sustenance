@@ -11,6 +11,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import android.content.Intent
+import android.provider.Settings
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -92,6 +93,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -380,12 +383,33 @@ fun SettingsScreen(
                     Spacer(Modifier.size(8.dp))
                 }
 
-                val fastingNotificationsEnabled by vm.fastingNotificationsEnabled.collectAsState()
+                val fastingNotificationsSetting by vm.fastingNotificationsEnabled.collectAsState()
+                // The setting alone can be on while Android blocks the app's notifications: settings
+                // come back from a backup but runtime grants don't, and the user can turn them off
+                // in system settings. The worker's notify() is then dropped silently, so the toggle
+                // shows on only when a notification could actually be posted, re-checked on every
+                // resume to catch changes made in system settings.
+                var notificationsAllowed by remember {
+                    mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
+                }
+                LifecycleResumeEffect(Unit) {
+                    notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
+                    onPauseOrDispose { }
+                }
+                val fastingNotificationsEnabled = fastingNotificationsSetting && notificationsAllowed
                 val permissionLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission()
                 ) { isGranted ->
+                    notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
                     if (isGranted) {
                         vm.setFastingNotificationsEnabled(true)
+                    } else {
+                        // Android stops showing the prompt after repeated denials and answers
+                        // "denied" at once; the app's notification settings are the only way back.
+                        context.startActivity(
+                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        )
                     }
                 }
 
@@ -402,6 +426,14 @@ fun SettingsScreen(
                                 permissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                             } else {
                                 vm.setFastingNotificationsEnabled(true)
+                                // No runtime permission before 13, but the user can still block
+                                // the app's notifications in system settings.
+                                if (!notificationsAllowed) {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                    )
+                                }
                             }
                         } else {
                             vm.setFastingNotificationsEnabled(false)
