@@ -6,8 +6,6 @@ Forked from GuyOnWifi/heartwood. GPL-3.0-or-later.
 
 ## Hard rules
 
-- `docs/MANTRA.md` lists features that are **set in stone** (currently: the navigation pill's
-  `Spring.DampingRatioMediumBouncy` springs). Never change them without explicit user instruction.
 - Never edit `gradle.lockfile` / `settings-gradle.lockfile` by hand (dependency locking is on via
   `lockAllConfigurations`); regenerate them with `--write-locks`.
 - No DI framework (no Hilt/Koin): follow the manual pattern below.
@@ -76,6 +74,11 @@ Single activity (`MainActivity`), Compose-only, dependencies constructed by hand
   `detail/{metricKey}?offset={offset}`; top-level destinations are `enum class Dest(route,
   labelRes, icon)`. Pops use custom card-style predictive-back transitions
   (`PredictiveBackState`, `ui/components/ScreenTransitions.kt`); don't swap in default nav animations.
+- The navigation pill (`ui/components/ExpressiveNav.kt`) is adapted from Kestrel's floating nav
+  (MIT: keep the notice above `KestrelNavButton`), not a Material toolbar: a `Surface` stadium whose
+  selected tab fills with `primary` and grows to fit its label, drag-to-switch across tabs, and the
+  frosted `glass` on Android 17 QPR2 (shadow only where glass isn't supported). The camera's
+  actions and the history/batch text box live in the same pill.
 
 ### Data layer (`data/`)
 
@@ -158,10 +161,10 @@ Single activity (`MainActivity`), Compose-only, dependencies constructed by hand
   `MainNav` collects settings flows with `collectAsStateWithLifecycle`.
 - Loading states are "null until DataStore answers" so the dashboard doesn't flash defaults.
 - Comments explain *why* and are dense. Read them before changing nearby logic.
-- material3 comes from the Compose BOM (2026.11.01 ships 1.5.0, with the stable M3 Expressive
-  `HorizontalFloatingToolbar` that holds the navigation pill). Other Expressive APIs in 1.5.0 are
-  still gated behind `@ExperimentalMaterial3ExpressiveApi` (e.g. `LoadingIndicator`): check the
-  sources before relying on one, and otherwise build Expressive-style UI from stable components
+- material3 comes from the Compose BOM (2026.11.01 ships 1.5.0). Its Expressive APIs are partly
+  stable (e.g. `HorizontalFloatingToolbar`), but others are still gated behind
+  `@ExperimentalMaterial3ExpressiveApi` (e.g. `LoadingIndicator`): check the sources before
+  relying on one, and otherwise build Expressive-style UI from stable components
   and explicit springs.
 - Commits: imperative, user-facing subject (e.g. "Keep the detail header content vertically
   centred"); the body explains what was wrong and why the fix works. One logical change per commit.
