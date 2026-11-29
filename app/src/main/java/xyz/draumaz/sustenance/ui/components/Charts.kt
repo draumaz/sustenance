@@ -121,7 +121,8 @@ fun LineChart(
             goal?.let { g ->
                 val gy = height - (((g - min) / range) * height * 0.8f) - (height * 0.1f)
                 Text(
-                    text = formatNumber(ceil(g)),
+                    // Rounded like the header's "x/goal", so the two never disagree by one.
+                    text = formatNumber(g),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.ExtraBold,
                     color = color.copy(alpha = 0.8f),

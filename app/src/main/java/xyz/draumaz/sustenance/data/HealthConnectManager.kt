@@ -549,6 +549,11 @@ class HealthConnectManager(internal val context: Context) {
             val headline: String
             val caption: String?
             val stats: List<Pair<String, String>>
+            val dayCaption = if (dateOffset == 0) {
+                context.getString(R.string.today_label)
+            } else {
+                dayFmt.format(points.last().time.atZone(zone))
+            }
             if (metric.kind == MetricKind.DAILY_TOTAL) {
                 when {
                     metric == Metric.FOOD && isCaloricBalanceActive && goal != null -> {
@@ -563,15 +568,20 @@ class HealthConnectManager(internal val context: Context) {
                             diff < 0 -> context.getString(R.string.over_goal, "${metric.formatValue(-diff)}$unit")
                             else -> context.getString(R.string.balance_reached)
                         }
-                        caption = if (dateOffset == 0) context.getString(R.string.today_comma, unit) else "${dayFmt.format(points.last().time.atZone(zone))}, $unit"
+                        caption = dayCaption
                     }
                     else -> {
-                        headline = metric.formatValue(points.last().value)
-                        caption = if (dateOffset == 0) context.getString(R.string.today_comma, unit) else "${dayFmt.format(points.last().time.atZone(zone))}, $unit"
+                        // The unit rides with the number, as LATEST metrics' headlines do, so the
+                        // caption (shown in capitals) is only the day: it used to read "TODAY, G".
+                        headline = "${metric.formatValue(points.last().value)} $unit"
+                        caption = dayCaption
                     }
                 }
+                // Today is still under way when it's the day shown, so it would drag the average
+                // down every morning: average the finished days only (the total still counts it).
+                val finished = if (dateOffset == 0 && values.size > 1) values.dropLast(1) else values
                 stats = listOf(
-                    context.getString(R.string.daily_avg) to "${metric.formatValue(values.average().toFloat())} $unit",
+                    context.getString(R.string.daily_avg) to "${metric.formatValue(finished.average().toFloat())} $unit",
                     context.getString(R.string.highest_day) to "${metric.formatValue(values.max())} $unit",
                     context.getString(R.string.seven_day_total) to "${metric.formatValue(values.sum())} $unit",
                 )
@@ -587,7 +597,12 @@ class HealthConnectManager(internal val context: Context) {
             val recent = points.takeLast(20).reversed().map {
                 RecordRow(
                     primary = "${metric.formatValue(it.value)} $unit",
-                    secondary = dayMonthTime(it.time),
+                    // A daily total's time is just the day's start ("0:00"), so name the day instead.
+                    secondary = if (metric.kind == MetricKind.DAILY_TOTAL) {
+                        "${dowFmt.format(it.time.atZone(zone))}, ${dayFmt.format(it.time.atZone(zone))}"
+                    } else {
+                        dayMonthTime(it.time)
+                    },
                     startTime = it.time
                 )
             }

@@ -58,6 +58,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
+import xyz.draumaz.sustenance.ui.components.selectionBorder
+import androidx.compose.foundation.clickable
+import xyz.draumaz.sustenance.data.MetricKind
+import java.time.temporal.ChronoUnit
+import java.time.ZoneId
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import java.time.format.DateTimeFormatter
+import java.time.LocalDate
 import xyz.draumaz.sustenance.ui.components.LedgerColumns
 import xyz.draumaz.sustenance.ui.components.LedgerHeads
 import xyz.draumaz.sustenance.ui.components.LedgerNumbers
@@ -312,7 +324,11 @@ fun DetailScreen(
                 },
                 modifier = Modifier.fillMaxSize()
             ) {
-                val top = inner.calculateTopPadding() + 16.dp
+                // The lists start under the title bar rather than scrolling up beneath it: the bar
+                // is see-through, so the title used to sit on top of whatever scrolled past. A
+                // short fade at the lists' top edge keeps the scroll from ending in a hard cut.
+                val listArea = Modifier.padding(top = inner.calculateTopPadding()).fadeTopEdge(EdgeFade)
+                val top = EdgeFade
                 val summary: LazyListScope.() -> Unit = {
                     item { HeaderCard(d, onEditGoal = { showGoalDialog = true }) }
                     item { ChartCard(d, selectedChartPoint) { selectedChartPoint = it } }
@@ -325,6 +341,7 @@ fun DetailScreen(
                         item(key = "food_items") {
                             FoodItemsCard(
                                 sections = d.todaySections,
+                                dateOffset = dateOffset,
                                 pendingDeletes = pendingDeletes,
                                 isNew = { id -> knownIds?.let { id !in it } ?: false },
                                 modifier = Modifier.animateItem(),
@@ -359,7 +376,7 @@ fun DetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
                         LazyColumn(
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            modifier = Modifier.weight(1f).fillMaxHeight().then(listArea),
                             contentPadding = PaddingValues(top = top, bottom = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(20.dp),
                         ) {
@@ -367,7 +384,7 @@ fun DetailScreen(
                             stats()
                         }
                         LazyColumn(
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            modifier = Modifier.weight(1f).fillMaxHeight().then(listArea),
                             contentPadding = PaddingValues(top = top, bottom = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(20.dp),
                         ) {
@@ -377,7 +394,7 @@ fun DetailScreen(
                     }
                 } else {
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().then(listArea),
                         contentPadding = PaddingValues(
                             start = 16.dp + gutter,
                             end = 16.dp + gutter,
@@ -396,6 +413,29 @@ fun DetailScreen(
         }
     }
 }
+
+/** How far the detail lists fade out under their top edge. */
+private val EdgeFade = 16.dp
+
+/** Fades content out over the top [height] of this element, so a scroll ends softly at the edge. */
+private fun Modifier.fadeTopEdge(height: Dp): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val fade = height.toPx()
+        if (size.height > fade) {
+            drawRect(
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    fade / size.height to Color.Black,
+                ),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+    }
+
+/** An earlier day in the intake card's title: "Wed, Nov 26". */
+private val IntakeDayFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d")
 
 /** The width of a food row's delete button, which ends its first line. */
 private val DeleteSlot = 24.dp
@@ -454,6 +494,8 @@ private fun List<FoodNutrients>.sumLedger(): List<Double> =
 @Composable
 private fun FoodItemsCard(
     sections: List<Pair<String, List<RecordRow>>>,
+    /** The day shown, in days before today: the title names it. */
+    dateOffset: Int,
     pendingDeletes: Set<String>,
     isNew: (String) -> Boolean,
     onReLog: (FoodNutrients) -> Unit,
@@ -480,7 +522,14 @@ private fun FoodItemsCard(
     ) {
         Column(Modifier.padding(vertical = 12.dp)) {
             Text(
-                stringResource(R.string.todays_intake),
+                when (dateOffset) {
+                    0 -> stringResource(R.string.todays_intake)
+                    1 -> stringResource(R.string.yesterdays_intake)
+                    else -> stringResource(
+                        R.string.intake_on_day,
+                        LocalDate.now().minusDays(dateOffset.toLong()).format(IntakeDayFormat),
+                    )
+                },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Black,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)

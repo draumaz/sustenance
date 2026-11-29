@@ -142,6 +142,7 @@
     <string name="hour_minute_format">%1$dh %2$dm</string>
     <string name="enable_food_logging">Log food from photos</string>
     <string name="food_logging_summary">Needs a Gemini API key from Google AI Studio</string>
+    <string name="food_logging_needs_key">Add your API key below to start logging</string>
     <string name="api_key">API key</string>
     <string name="hide_api_key">Hide API key</string>
     <string name="show_api_key">Show API key</string>
@@ -161,6 +162,9 @@
     <string name="delete_log_confirm">\"%s\" will be removed from Health Connect.</string>
     <string name="recent_records">Recent records</string>
     <string name="todays_intake">Today\'s intake</string>
+    <string name="yesterdays_intake">Yesterday\'s intake</string>
+    <!-- The intake card's title on an earlier day, e.g. "Intake on Wed, Nov 26". -->
+    <string name="intake_on_day">Intake on %s</string>
     <string name="offset_short">Offset</string>
     <string name="goal_short">Goal</string>
     <string name="edit_offset_desc">Edit offset</string>
@@ -176,7 +180,6 @@
     <string name="to_goal">%s to goal</string>
     <string name="over_goal">%s over goal</string>
     <string name="balance_reached">Balance reached</string>
-    <string name="today_comma">Today, %s</string>
     <string name="daily_avg">Daily avg</string>
     <string name="highest_day">Highest day</string>
     <string name="seven_day_total">7-day total</string>

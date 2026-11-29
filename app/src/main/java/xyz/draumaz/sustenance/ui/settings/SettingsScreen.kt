@@ -493,7 +493,12 @@ fun SettingsScreen(
             ToggleRow(
                 icon = Icons.Rounded.Key,
                 title = stringResource(R.string.enable_food_logging),
-                subtitle = stringResource(R.string.food_logging_summary),
+                // On without a key, the Log button never appears and nothing says why: name
+                // the missing piece here, where the key goes.
+                subtitle = stringResource(
+                    if (apiKeyEnabled && apiKey.isBlank()) R.string.food_logging_needs_key
+                    else R.string.food_logging_summary
+                ),
                 checked = apiKeyEnabled,
                 onToggle = { vm.setApiKeyEnabled(!apiKeyEnabled) }
             )
