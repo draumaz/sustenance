@@ -6,7 +6,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -43,14 +42,10 @@ import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.ui.graphics.Color
-import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationItemIconPosition
-import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -79,6 +74,26 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ripple
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import xyz.draumaz.sustenance.R
 import xyz.draumaz.sustenance.data.Metric
@@ -92,16 +107,14 @@ class PredictiveBackState {
     var isSwipeActive by mutableStateOf(value = false)
 }
 
-// Spacing the M3 Expressive floating toolbar spec gives but HorizontalFloatingToolbar leaves to
-// the caller.
-private val ToolbarItemSpacing = 4.dp
-// Elevation level 3, for the bar and the batch info box above it. The toolbar spec's default is
-// level 0, which leaves the bar flat against the cards scrolling under it.
+// The pill's geometry, from Kestrel's FloatingNav (MIT; see the notice on [KestrelNavButton]).
+private val NavHeight = 64.dp
+private val NavShape = RoundedCornerShape(32.dp)
+private val NavItemSpacing = 6.dp
+private val NavShadow = 14.dp
+// Elevation level 3, for the batch info box above the bar.
 private val ToolbarElevation = 6.dp
-private val ToolbarScreenOffset = 16.dp
-// The glass bar's wash of its container colour: Lexeme's scallop strength, enough to draw the
-// pill's edge over tiles of the same grey without hiding the blurred colour beneath.
-private const val ToolbarGlassTint = 0.5f
+private val ToolbarScreenOffset = 20.dp
 
 // How far a toolbar item squishes while held. Released, the fast spatial spring overshoots back.
 private const val PressedScale = 0.88f
@@ -222,35 +235,53 @@ fun ExpressiveNavigationBar(
             },
         )
 
-        // Always expanded: the bar holds top-level navigation, so it never collapses on scroll.
-        // Shape, height and padding are the component's spec defaults.
-        val toolbarContainer = FloatingToolbarDefaults.standardFloatingToolbarColors().toolbarContainerColor
-        HorizontalFloatingToolbar(
-            expanded = true,
-            // Frosted glass on Android 17 QPR2, as Nickel's and Lexeme's scallops are: the cards
-            // scrolling under the bar blur through a wash of its usual container colour. The
-            // shadow goes with it, since it would smudge through a see-through surface. Older
-            // devices keep the solid, raised bar.
-            colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
-                toolbarContainerColor = if (GlassSupported) Color.Transparent else toolbarContainer,
-            ),
-            expandedShadowElevation = if (GlassSupported) 0.dp else ToolbarElevation,
+        // Kestrel's floating pill, lifted by a soft shadow over the tiles and photos under it.
+        // On Android 17 QPR2 it's frosted glass instead, as on main (and as Nickel's and Lexeme's
+        // scallops are): the cards scrolling under it blur through a wash of its usual colour,
+        // and the shadow goes, since it would smudge through a see-through surface. Dragging a finger along it moves the selection
+        // from tab to tab; the camera's actions sit in the same pill but aren't drag targets.
+        val cs = MaterialTheme.colorScheme
+        val dark = cs.surface.luminance() < 0.5f
+        val haptic = LocalHapticFeedback.current
+        val dragTargets = remember { NavDragTargets() }
+        if (isCameraMode) dragTargets.clear()
+        val navContainer = if (dark) cs.surfaceContainerHigh else cs.surfaceContainer
+        Surface(
             modifier = Modifier
-                .animateContentSize(ExpressiveSprings.defaultSpatial())
+                .height(NavHeight)
                 .then(
                     if (GlassSupported) {
-                        Modifier.glass(
-                            shape = FloatingToolbarDefaults.ContainerShape,
-                            tint = toolbarContainer.copy(alpha = ToolbarGlassTint),
-                        )
+                        Modifier.glass(shape = NavShape, tint = navContainer.copy(alpha = GlassDefaults.CardTint))
                     } else {
-                        Modifier
+                        Modifier.shadow(NavShadow, NavShape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
                     }
-                ),
+                )
+                .animateContentSize(ExpressiveSprings.defaultSpatial()),
+            shape = NavShape,
+            color = glassOr(navContainer),
         ) {
-            // The toolbar's own content Row has no item spacing.
             Row(
-                horizontalArrangement = Arrangement.spacedBy(ToolbarItemSpacing),
+                modifier = Modifier
+                    // Same place in the chain as the drag detector, so item spans and touch
+                    // positions share one coordinate space (outside the padding).
+                    .onPlaced { dragTargets.row = it }
+                    .pointerInput(Unit) {
+                        // Only switch once the finger is inside another tab, so a tab growing
+                        // under it can't bounce the selection back.
+                        fun pick(x: Float) {
+                            val target = dragTargets.at(x) ?: return
+                            if (!target.selected) {
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                target.select()
+                            }
+                        }
+                        detectHorizontalDragGestures(
+                            onDragStart = { pick(it.x) },
+                            onHorizontalDrag = { change, _ -> pick(change.position.x) },
+                        )
+                    }
+                    .padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(NavItemSpacing),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (isCameraMode) {
@@ -307,14 +338,16 @@ fun ExpressiveNavigationBar(
 
                         // Like Today, the tab that owns an open detail takes on its metric.
                         val ownedMetric = if (ownsDetail) detailMetric else null
-                        ExpressiveNavItem(
+                        val selected = previewSelected(
+                            isSelected = isSelected,
+                            isCurrent = ownsDetail || currentRoute == dest.route,
+                            isPrevious = previousRoute == dest.route,
+                        )
+                        KestrelNavButton(
                             label = ownedMetric?.title(netCarbs) ?: stringResource(dest.labelRes),
                             icon = ownedMetric?.icon ?: dest.icon,
-                            selected = previewSelected(
-                                isSelected = isSelected,
-                                isCurrent = ownsDetail || currentRoute == dest.route,
-                                isPrevious = previousRoute == dest.route,
-                            ),
+                            selected = selected,
+                            modifier = Modifier.onPlaced(dragTargets.track(dest.route, selected) { onNavigate(dest) }),
                             onClick = { onNavigate(dest) }
                         )
                     }
@@ -343,18 +376,21 @@ fun ExpressiveNavigationBar(
                     fun isTodayRoute(route: String?) =
                         route == "today" || (todayOwnsDetail && route?.startsWith("detail/") == true)
 
-                    ExpressiveNavItem(
+                    val todaySelected = previewSelected(
+                        isSelected = isTodaySelected || todayOwnsDetail,
+                        isCurrent = isTodayRoute(currentRoute),
+                        isPrevious = isTodayRoute(previousRoute),
+                    )
+                    KestrelNavButton(
                         label = labelText,
                         icon = when {
                             targetMetric != null -> targetMetric.icon
                             isLog -> Icons.Rounded.Add
                             else -> todayDest.icon
                         },
-                        selected = previewSelected(
-                            isSelected = isTodaySelected || todayOwnsDetail,
-                            isCurrent = isTodayRoute(currentRoute),
-                            isPrevious = isTodayRoute(previousRoute),
-                        ),
+                        selected = todaySelected,
+                        // Dragging onto Today only ever navigates: Log (the camera) needs a tap.
+                        modifier = Modifier.onPlaced(dragTargets.track(todayDest.route, todaySelected) { onNavigate(todayDest) }),
                         onLongHold = if (isLog) {
                             { onSelectGallery(); onLogClick() }
                         } else null,
@@ -372,70 +408,99 @@ fun ExpressiveNavigationBar(
 }
 
 /**
- * A navigation destination in the floating bar, built on the M3 Expressive
- * [ShortNavigationBarItem] in its horizontal (icon-start) configuration. The label is only
- * shown for the selected destination to keep the floating bar compact.
+ * Where each destination sits in the pill, so a drag along it can land on one. Spans are in the
+ * Row's outer coordinates, which is where the drag detector reads touches.
+ */
+private class NavDragTargets {
+    class Target(var span: ClosedFloatingPointRange<Float>?, var selected: Boolean, var select: () -> Unit)
+
+    var row: LayoutCoordinates? = null
+    private val targets = mutableMapOf<String, Target>()
+
+    fun at(x: Float): Target? = targets.values.firstOrNull { it.span?.contains(x) == true }
+
+    fun clear() = targets.clear()
+
+    /** Registers [key]'s item; the returned `onPlaced` callback records its span. */
+    fun track(key: String, selected: Boolean, select: () -> Unit): (LayoutCoordinates) -> Unit {
+        val target = targets.getOrPut(key) { Target(null, selected, select) }
+        target.selected = selected
+        target.select = select
+        return { c ->
+            row?.takeIf { it.isAttached }?.localPositionOf(c, Offset.Zero)?.x?.let { x ->
+                target.span = x..(x + c.size.width)
+            }
+        }
+    }
+}
+
+/*
+ * KestrelNavButton is adapted from Kestrel's NavButton (feature/home/HomeScreen.kt):
+ *
+ * Copyright (c) 2026 draumaz
+ * Copyright (c) 2026 Benny Barak
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy of this software
+ * and associated documentation files (the "Software"), to deal in the Software without
+ * restriction, including without limitation the rights to use, copy, modify, merge, publish,
+ * distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the
+ * Software is furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all copies or
+ * substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING
+ * BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+ * DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ */
+
+/**
+ * A destination in the floating pill, Kestrel style: an icon button whose selected state
+ * expands into a filled primary pill with its label. Taps keep Sustenance's tap haptic and
+ * optional long-hold action, and press in like the toolbar's actions.
  */
 @Composable
-fun ExpressiveNavItem(
+private fun KestrelNavButton(
     label: String,
     icon: ImageVector,
     selected: Boolean,
+    modifier: Modifier = Modifier,
     onLongHold: (() -> Unit)? = null,
-    onClick: () -> Unit
+    onClick: () -> Unit,
 ) {
     val (interactionSource, handleClick) = rememberLongHoldClick(onClick, onLongHold)
-
-    // Pop the icon when this item becomes selected (not on first composition): it starts small
-    // and the fast spatial spring's overshoot bounces it into place as the indicator expands.
-    val iconScale = remember { Animatable(1f) }
-    var wasSelected by remember { mutableStateOf(selected) }
-    LaunchedEffect(selected) {
-        if (selected && !wasSelected) {
-            iconScale.snapTo(0.7f)
-            iconScale.animateTo(1f, ExpressiveSprings.fastSpatial())
+    val cs = MaterialTheme.colorScheme
+    val contentColor by animateColorAsState(if (selected) cs.onPrimary else cs.onSurfaceVariant, tween(250), label = "navFg")
+    val pillColor by animateColorAsState(if (selected) cs.primary else cs.primary.copy(alpha = 0f), tween(250), label = "navBg")
+    Row(
+        modifier
+            // Pressed in while held, springing back out on release.
+            .pressScale(interactionSource)
+            .height(48.dp)
+            .clip(CircleShape)
+            .background(pillColor)
+            // A tab, for screen readers: "Insights, tab, selected".
+            .selectable(
+                selected = selected,
+                interactionSource = interactionSource,
+                indication = ripple(),
+                role = Role.Tab,
+                onClick = handleClick,
+            )
+            // The selected pill grows to fit its label with a little bounce.
+            .animateContentSize(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow))
+            .padding(horizontal = if (selected) 18.dp else 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // The label is announced instead whenever it's visible.
+        Icon(icon, if (selected) null else label, Modifier.size(24.dp), tint = contentColor)
+        if (selected) {
+            Spacer(Modifier.width(8.dp))
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = contentColor, maxLines = 1)
         }
-        wasSelected = selected
     }
-
-    ShortNavigationBarItem(
-        selected = selected,
-        onClick = handleClick,
-        modifier = Modifier.pressScale(interactionSource),
-        icon = {
-            AnimatedContent(
-                targetState = icon,
-                transitionSpec = {
-                    (scaleIn(ExpressiveSprings.fastSpatial(), initialScale = 0.5f) + fadeIn(ExpressiveSprings.fastEffects())) togetherWith
-                        (scaleOut(ExpressiveSprings.fastSpatial(), targetScale = 0.5f) + fadeOut(ExpressiveSprings.fastEffects()))
-                },
-                label = "nav_item_icon"
-            ) { targetIcon ->
-                Icon(
-                    imageVector = targetIcon,
-                    // The label is announced instead whenever it's visible.
-                    contentDescription = if (selected) null else label,
-                    modifier = Modifier.graphicsLayer {
-                        scaleX = iconScale.value
-                        scaleY = iconScale.value
-                    },
-                )
-            }
-        },
-        label = if (selected) {
-            {
-                AnimatedContent(
-                    targetState = label,
-                    transitionSpec = { fadeIn(ExpressiveSprings.defaultEffects()) togetherWith fadeOut(ExpressiveSprings.defaultEffects()) },
-                    label = "nav_item_label"
-                ) { targetLabel ->
-                    Text(text = targetLabel, maxLines = 1)
-                }
-            }
-        } else null,
-        iconPosition = NavigationItemIconPosition.Start,
-        interactionSource = interactionSource,
-    )
 }
 
 /**
