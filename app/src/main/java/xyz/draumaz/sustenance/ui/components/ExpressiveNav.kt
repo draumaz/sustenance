@@ -236,10 +236,11 @@ fun ExpressiveNavigationBar(
         )
 
         // Kestrel's floating pill, lifted by a soft shadow over the tiles and photos under it.
-        // On Android 17 QPR2 it's frosted glass instead, as on main (and as Nickel's and Lexeme's
-        // scallops are): the cards scrolling under it blur through a wash of its usual colour,
-        // and the shadow goes, since it would smudge through a see-through surface. Dragging a finger along it moves the selection
-        // from tab to tab; the camera's actions sit in the same pill but aren't drag targets.
+        // On Android 17 QPR2 it's frosted glass instead, like the Today and Insights cards (and
+        // Nickel's and Lexeme's scallops): the cards scrolling under it blur through a wash of its
+        // usual colour, and the shadow goes, since it would smudge through a see-through surface.
+        // Dragging a finger along it moves the selection from tab to tab; the camera's actions
+        // sit in the same pill but aren't drag targets.
         val cs = MaterialTheme.colorScheme
         val dark = cs.surface.luminance() < 0.5f
         val haptic = LocalHapticFeedback.current
@@ -272,6 +273,7 @@ fun ExpressiveNavigationBar(
                             val target = dragTargets.at(x) ?: return
                             if (!target.selected) {
                                 haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                dragTargets.markSelected(target)
                                 target.select()
                             }
                         }
@@ -420,6 +422,15 @@ private class NavDragTargets {
     fun at(x: Float): Target? = targets.values.firstOrNull { it.span?.contains(x) == true }
 
     fun clear() = targets.clear()
+
+    /**
+     * Takes the selection over before the bar recomposes with it. Move events keep arriving in
+     * between, and a second select() is not harmless: from a detail, navigating to its owning
+     * tab pops the back stack, and a repeat would pop past the tab.
+     */
+    fun markSelected(target: Target) {
+        targets.values.forEach { it.selected = it === target }
+    }
 
     /** Registers [key]'s item; the returned `onPlaced` callback records its span. */
     fun track(key: String, selected: Boolean, select: () -> Unit): (LayoutCoordinates) -> Unit {
