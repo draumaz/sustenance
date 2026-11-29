@@ -124,6 +124,12 @@ fun DashboardScreen(
     granted: Set<String>,
     bottomInset: androidx.compose.ui.unit.Dp,
     todayClickCount: Int = 0,
+    /**
+     * A day to show, in days before today, asked for from outside (a day tapped in a detail's
+     * records); [onRequestedDayHandled] clears it once shown, so it applies once.
+     */
+    requestedDay: Int? = null,
+    onRequestedDayHandled: () -> Unit = {},
     onOpenMetric: (Metric, Int) -> Unit,
     onManagePermissions: () -> Unit,
     onTimerClick: () -> Unit = {},
@@ -190,6 +196,13 @@ fun DashboardScreen(
     LaunchedEffect(todayClickCount) {
         if (todayClickCount > 0) {
             vm.resetOffset()
+        }
+    }
+
+    LaunchedEffect(requestedDay) {
+        requestedDay?.let {
+            vm.setOffset(it)
+            onRequestedDayHandled()
         }
     }
 

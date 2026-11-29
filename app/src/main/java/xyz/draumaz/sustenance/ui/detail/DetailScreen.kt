@@ -145,6 +145,11 @@ fun DetailScreen(
     dateOffset: Int = 0,
     onReLog: (FoodNutrients) -> Unit = {},
     onManagePermissions: () -> Unit = {},
+    /**
+     * Shows another day (in days before today), from a day tapped in the recent records. Null
+     * where the detail can't change day (Insights' pane is always today), leaving them inert.
+     */
+    onOpenDay: ((Int) -> Unit)? = null,
     /** Null in the detail pane beside the dashboard, which has nowhere to go back to. */
     onBack: (() -> Unit)?,
 ) {
@@ -364,7 +369,20 @@ fun DetailScreen(
                                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                             )
                         }
-                        items(d.recent) { row -> RecordItem(row) }
+                        items(d.recent) { row ->
+                            // A daily total stands for its day: tapping one opens that day, and
+                            // the day on show is marked, so the list doubles as a day picker.
+                            val rowDay = row.startTime
+                                ?.takeIf { d.metric.kind == MetricKind.DAILY_TOTAL }
+                                ?.let { ChronoUnit.DAYS.between(it.atZone(ZoneId.systemDefault()).toLocalDate(), LocalDate.now()).toInt() }
+                            RecordItem(
+                                row,
+                                selected = rowDay == dateOffset,
+                                onClick = if (onOpenDay != null && rowDay != null && rowDay != dateOffset) {
+                                    { onOpenDay(rowDay) }
+                                } else null,
+                            )
+                        }
                         item { Spacer(Modifier.height(100.dp)) } // Leave room for nav pill
                     }
                 }
@@ -854,11 +872,25 @@ private fun StatsCard(d: MetricDetail) {
 }
 
 @Composable
-private fun RecordItem(row: RecordRow) {
+private fun RecordItem(row: RecordRow, selected: Boolean = false, onClick: (() -> Unit)? = null) {
+    val view = LocalView.current
     Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .clip(MaterialTheme.shapes.large)
+                        .clickable {
+                            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                            onClick()
+                        }
+                } else Modifier
+            ),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = row.accentColor?.copy(alpha = 0.25f) ?: MaterialTheme.colorScheme.surfaceContainerLow)
+        colors = CardDefaults.cardColors(containerColor = row.accentColor?.copy(alpha = 0.25f) ?: MaterialTheme.colorScheme.surfaceContainerLow),
+        border = selectionBorder(selected),
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             Row(

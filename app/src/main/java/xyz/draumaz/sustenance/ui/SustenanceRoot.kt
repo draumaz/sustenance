@@ -366,6 +366,8 @@ private fun MainNav(
     val pbState = remember { PredictiveBackState() }
     var todayClickCount by remember { mutableIntStateOf(0) }
     var dashboardDateOffset by remember { mutableIntStateOf(0) }
+    // A day picked in a detail's records, for the dashboard to move to (see DashboardScreen).
+    var requestedDay by remember { mutableStateOf<Int?>(null) }
     var isCameraActive by remember { mutableStateOf(false) }
     var isTorchOn by remember { mutableStateOf(false) }
     var isCapturing by remember { mutableStateOf(false) }
@@ -746,6 +748,8 @@ private fun MainNav(
                                 manager, goalsRepo, settingsRepo, selectedMetric, dashboardDateOffset,
                                 onReLog = { pendingNutrients = it },
                                 onManagePermissions = onManagePermissions,
+                                // The pane follows the dashboard's day, so moving that moves both.
+                                onOpenDay = { requestedDay = it },
                             )
                         },
                       ) {
@@ -757,6 +761,8 @@ private fun MainNav(
                             // Stacked, the bar floats over the bottom (detail) pane, not this one.
                             bottomInset = if (split?.stacked == true) 0.dp else inner.calculateBottomPadding(),
                             todayClickCount = todayClickCount,
+                            requestedDay = requestedDay,
+                            onRequestedDayHandled = { requestedDay = null },
                             selectedMetric = selectedMetric.takeIf { split != null },
                             roomy = split != null,
                             onOpenMetric = { metric, _ -> openMetric(metric) },
@@ -900,6 +906,14 @@ private fun MainNav(
                             dateOffset = if (offsetArg >= 0) offsetArg else dashboardDateOffset,
                             onReLog = { pendingNutrients = it },
                             onManagePermissions = onManagePermissions,
+                            // Swap this detail for the picked day's, and move the dashboard to
+                            // that day too, so going back lands on the day being looked at.
+                            onOpenDay = { day ->
+                                requestedDay = day
+                                navController.navigate("detail/${metric.key}?offset=$day") {
+                                    popUpTo(entry.destination.id) { inclusive = true }
+                                }
+                            },
                             onBack = { navController.popBackStack() }
                         )
                     }
@@ -1175,6 +1189,7 @@ private fun MetricDetailPane(
     dateOffset: Int,
     onReLog: (FoodNutrients) -> Unit,
     onManagePermissions: () -> Unit,
+    onOpenDay: ((Int) -> Unit)? = null,
 ) {
     // Keep the current detail on screen until the tapped one has its data, so the pane goes
     // straight from one filled detail to the next instead of through a spinner and a pop-in.
@@ -1219,6 +1234,7 @@ private fun MetricDetailPane(
             dateOffset = shownDay,
             onReLog = onReLog,
             onManagePermissions = onManagePermissions,
+            onOpenDay = onOpenDay,
             onBack = null,
         )
     }

@@ -115,6 +115,11 @@ class DashboardViewModel(
         _dateOffset.value = 0
     }
 
+    /** Shows the day [offset] days before today (a day picked from a detail's records). */
+    fun setOffset(offset: Int) {
+        _dateOffset.value = offset.coerceAtLeast(0)
+    }
+
     fun preload(offset: Int) {
         if (_summariesMap.value.containsKey(offset) || offset < 0) return
         viewModelScope.launch {
