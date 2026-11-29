@@ -1,2 +1,7 @@
-* Tablets and foldables: Today and Insights show the dashboard and a metric's details side by side, splitting at the fold on foldables
-* Settings, goals and History keep to a comfortable width on large screens
+* New navigation bar: a bold floating pill. Slide a finger along it to switch tabs
+* Tablets and foldables show the dashboard and a metric's details side by side
+* Insights compares with yesterday at the same time of day
+* Net Carb mode counts the carb goal, Insights and details in net carbs
+* A caloric balance goal no longer leaves the food goal at 0 all morning
+* The fasting widget shows when you'll reach your goal and updates live
+* Frosted-glass cards and bar on Android 17 QPR2
