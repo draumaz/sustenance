@@ -71,8 +71,10 @@ private val BrandDark = darkColorScheme(
     onSurface = Color(0xFFDDE4E0),
     surfaceVariant = Color(0xFF3F4945),
     onSurfaceVariant = Color(0xFFBFC9C3),
+    surfaceContainerLow = Color(0xFF161D1B),
     surfaceContainer = Color(0xFF1A2320),
     surfaceContainerHigh = Color(0xFF242E2A),
+    surfaceContainerHighest = Color(0xFF2F3935),
     outlineVariant = Color(0xFF3F4945),
 )
 
@@ -89,8 +91,10 @@ private val BrandLight = lightColorScheme(
     onSurface = Color(0xFF161D1B),
     surfaceVariant = Color(0xFFDBE5E0),
     onSurfaceVariant = Color(0xFF3F4945),
+    surfaceContainerLow = Color(0xFFEFF5F1),
     surfaceContainer = Color(0xFFE9F0EC),
     surfaceContainerHigh = Color(0xFFE3EBE6),
+    surfaceContainerHighest = Color(0xFFDDE5E0),
     outlineVariant = Color(0xFFBFC9C3),
 )
 

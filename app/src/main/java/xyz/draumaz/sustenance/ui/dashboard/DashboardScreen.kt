@@ -417,6 +417,7 @@ fun DashboardScreen(
                                                 balanceGroup.forEach { summary ->
                                                     MetricCard(
                                                         summary = summary,
+                                                        containerColor = tileContainer(),
                                                         selected = summary.metric == selectedMetric,
                                                         onClick = {
                                                             if (summary.granted) {
@@ -506,6 +507,23 @@ private fun dayLabel(offset: Int): String {
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+/**
+ * The section cards' glass: a brighter role at a stronger wash than [GlassDefaults.CardTint].
+ * Half of surfaceContainerHigh over the page left a dynamic (Monet) dark section only a few
+ * levels above its background, since Monet's dark surfaces sit closer to black than the brand
+ * palette's; the blur still shows through the remaining fifth.
+ */
+@Composable
+private fun sectionGlassTint(): Color =
+    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.8f)
+
+/**
+ * The tiles inside a section: one step up from surfaceContainerLow, which under Monet was
+ * nearly the page's own black and read as holes in the card rather than tiles on it.
+ */
+@Composable
+private fun tileContainer(): Color = MaterialTheme.colorScheme.surfaceContainer
+
 @Composable
 private fun MetricSection(
     title: String,
@@ -526,7 +544,7 @@ private fun MetricSection(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .glassIfSupported(shape, container.copy(alpha = GlassDefaults.CardTint)),
+            .glassIfSupported(shape, sectionGlassTint()),
         shape = shape,
         color = glassOr(container),
         shadowElevation = if (GlassSupported) 0.dp else 6.dp
@@ -553,6 +571,7 @@ private fun MetricSection(
                         Box(Modifier.weight(1f)) {
                             MetricCard(
                                 summary = summary,
+                                containerColor = tileContainer(),
                                 selected = summary.metric == selectedMetric,
                                 onClick = {
                                     if (summary.granted) onOpenMetric(summary.metric) else onManagePermissions()
@@ -659,7 +678,7 @@ private fun TimerChip(
             .height(48.dp)
             .fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = tileContainer(),
     ) {
         Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))) {
             if (animatedProgress > 0.001f) {
