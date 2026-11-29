@@ -58,6 +58,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
+import xyz.draumaz.sustenance.ui.components.LedgerColumns
+import xyz.draumaz.sustenance.ui.components.LedgerHeads
+import xyz.draumaz.sustenance.ui.components.LedgerNumbers
+import xyz.draumaz.sustenance.ui.components.LedgerTotals
+import xyz.draumaz.sustenance.ui.components.ledgerValues
+import xyz.draumaz.sustenance.ui.components.rememberLedgerColumns
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -100,6 +108,7 @@ import xyz.draumaz.sustenance.data.MetricDetail
 import xyz.draumaz.sustenance.data.RecordRow
 import xyz.draumaz.sustenance.ui.DetailViewModel
 import xyz.draumaz.sustenance.util.FoodNutrients
+import xyz.draumaz.sustenance.data.formatNumber
 import xyz.draumaz.sustenance.ui.components.LineChart
 import xyz.draumaz.sustenance.ui.components.ReadableWidth
 import androidx.compose.foundation.layout.width
@@ -388,6 +397,59 @@ fun DetailScreen(
     }
 }
 
+/** The width of a food row's delete button, which ends its first line. */
+private val DeleteSlot = 24.dp
+
+private fun RecordRow.deletable() = isEditable && id != null
+
+/**
+ * How far a food row's content ends from its period's edge: a cluster's own padding, then
+ * the row's (a tinted row sits in a padded surface). [FoodRecordRow] pads its nutrient line by
+ * the difference to the period's deepest inset, so every row's columns end together.
+ */
+private fun foodRowInset(row: RecordRow, inCluster: Boolean): Dp =
+    (if (inCluster) 8.dp else 0.dp) + (if (row.accentColor != null) 8.dp + 12.dp else 16.dp)
+
+/**
+ * A meal period's header: its name and total energy, then the ledger's column headings and
+ * the period's totals under them (see NutrientLedger.kt). [endInset] is where the rows'
+ * columns and kcal end, measured from the period's edge.
+ */
+@Composable
+private fun PeriodHeader(section: String, foods: List<FoodNutrients>, ledger: LedgerColumns, endInset: Dp) {
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = endInset, top = 4.dp, bottom = 4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                section.uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.primary,
+                letterSpacing = 1.sp,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
+            if (foods.isNotEmpty()) {
+                Text(
+                    "${formatNumber(foods.sumOf { it.calories })} ${stringResource(R.string.unit_kcal)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Black,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+        if (foods.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            LedgerHeads(ledger, Modifier.fillMaxWidth())
+            Spacer(Modifier.height(2.dp))
+            LedgerTotals(foods.sumLedger(), ledger, Modifier.fillMaxWidth())
+        }
+    }
+}
+
+private fun List<FoodNutrients>.sumLedger(): List<Double> =
+    map { it.ledgerValues() }.reduce { acc, v -> acc.zip(v) { a, b -> a + b } }
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FoodItemsCard(
@@ -401,6 +463,16 @@ private fun FoodItemsCard(
     fun RecordRow.leaving() = id != null && id in pendingDeletes
     fun RecordRow.fresh() = id?.let(isNew) ?: false
     fun RecordRow.rowKey(): Any = id ?: "$primary@$startTime"
+    // Only rows still staying count, so a cluster losing a row turns plain.
+    fun List<RecordRow>.isCluster() = count { !it.leaving() } > 1
+    // One deletable row anywhere gives every row the delete button's column, so the kcal and
+    // the nutrient columns end in the same place on rows with and without the button.
+    val reserveDelete = sections.any { (_, rows) -> rows.any { it.deletable() } }
+    // One set of column widths for the whole card, so every period's columns line up too.
+    val ledger = rememberLedgerColumns(
+        rows = sections.flatMap { (_, rows) -> rows.mapNotNull { it.nutrients?.ledgerValues() } },
+        totals = sections.mapNotNull { (_, rows) -> rows.mapNotNull { it.nutrients }.takeIf { it.isNotEmpty() }?.sumLedger() },
+    )
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
@@ -422,15 +494,6 @@ private fun FoodItemsCard(
                         .background(MaterialTheme.colorScheme.surfaceContainerLow)
                         .padding(vertical = 8.dp)
                 ) {
-                    Text(
-                        section.uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        letterSpacing = 1.sp,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp)
-                    )
-
                     val groupedItems = mutableListOf<MutableList<RecordRow>>()
                     items.forEach { item ->
                         val lastGroup = groupedItems.lastOrNull()
@@ -443,11 +506,20 @@ private fun FoodItemsCard(
                             groupedItems.add(mutableListOf(item))
                         }
                     }
+                    // Where every row's nutrient columns end, from the period's edge: the deepest
+                    // row's own inset plus the delete button's column, so rows nested in a
+                    // cluster or drawn without a tint still line up with the rest and the header.
+                    val columnsEnd = groupedItems.maxOf { group ->
+                        group.maxOf { foodRowInset(it, inCluster = group.isCluster()) }
+                    } + if (reserveDelete) DeleteSlot else 0.dp
+
+                    // Rows on their way out don't count, so the totals drop as a delete animates
+                    // instead of after it.
+                    PeriodHeader(section, items.filterNot { it.leaving() }.mapNotNull { it.nutrients }, ledger, columnsEnd)
 
                     groupedItems.forEach { group -> key(group.first().rowKey()) {
                       AnimatedEntry(visible = !group.all { it.leaving() }, isNew = group.all { it.fresh() }) {
-                        // Only rows still staying count, so a cluster losing a row turns plain.
-                        val isCluster = group.count { !it.leaving() } > 1
+                        val isCluster = group.isCluster()
                         Column(
                             modifier = if (isCluster) {
                                 Modifier
@@ -467,7 +539,12 @@ private fun FoodItemsCard(
                                     if (i > 0) {
                                         HorizontalDivider(Modifier.padding(horizontal = 16.dp).alpha(0.3f))
                                     }
-                                    FoodRecordRow(item, onReLog, onDelete, glowAlpha)
+                                    FoodRecordRow(
+                                        item, onReLog, onDelete, glowAlpha,
+                                        reserveDelete = reserveDelete,
+                                        ledger = ledger,
+                                        columnsEndPadding = columnsEnd - foodRowInset(item, isCluster),
+                                    )
                                 }
                             } }
                         }
@@ -487,6 +564,9 @@ private fun FoodRecordRow(
     onReLog: (FoodNutrients) -> Unit,
     onDelete: (String) -> Unit,
     glowAlpha: () -> Float = { 0f },
+    ledger: LedgerColumns,
+    reserveDelete: Boolean = false,
+    columnsEndPadding: Dp = 0.dp,
 ) {
     val secondaryParts = item.secondary.split(" • ")
     val kcal = secondaryParts.getOrNull(0) ?: ""
@@ -558,6 +638,8 @@ private fun FoodRecordRow(
                             modifier = Modifier.size(16.dp)
                         )
                     }
+                } else if (reserveDelete) {
+                    Spacer(Modifier.width(DeleteSlot))
                 }
             }
             Row(
@@ -569,9 +651,14 @@ private fun FoodRecordRow(
                     time,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    modifier = Modifier.width(72.dp)
+                    maxLines = 1,
                 )
-                item.nutrients?.let { NutrientIconList(it) }
+                // Only the time's own width: the ledger's seven columns need the rest on a phone.
+                Spacer(Modifier.width(12.dp))
+                // The card's ledger columns, ending under the kcal figure (see foodRowInset).
+                item.nutrients?.let {
+                    LedgerNumbers(it, ledger, Modifier.weight(1f).padding(end = columnsEndPadding))
+                }
             }
         }
     }
