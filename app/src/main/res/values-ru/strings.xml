@@ -139,7 +139,7 @@
     <string name="strict_fasting_summary">Блокировать логирование по фото и повторное логирование в заданное время</string>
     <string name="strict_fasting_start">Время начала</string>
     <string name="strict_fasting_stop">Время окончания</string>
-    <string name="strict_fasting_active">Строгое голодание действует до %1$s — логирование приостановлено.</string>
+    <string name="strict_fasting_active">Строгое голодание действует до %1$s.</string>
     <string name="fasting_goal_met_title">Цель голодания достигнута</string>
     <string name="fasting_goal_met_body">Вы голодали %s ч.</string>
     <string name="notification_channel_fasting">Голодание</string>

@@ -139,7 +139,7 @@
     <string name="strict_fasting_summary">Block photo logging and re-logging past foods during a daily window</string>
     <string name="strict_fasting_start">Start time</string>
     <string name="strict_fasting_stop">End time</string>
-    <string name="strict_fasting_active">Strict fasting is on until %1$s — logging is paused.</string>
+    <string name="strict_fasting_active">Strict fasting is on until %1$s.</string>
     <string name="fasting_goal_met_title">Fasting goal reached</string>
     <string name="fasting_goal_met_body">You\'ve fasted for %s hours.</string>
     <string name="notification_channel_fasting">Fasting</string>
