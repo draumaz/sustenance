@@ -65,6 +65,9 @@ class SettingsRepository(private val context: Context) {
     private val fastingGoalHoursOldKey = androidx.datastore.preferences.core.intPreferencesKey("fasting_goal_hours")
     private val fastingNotificationsEnabledKey = booleanPreferencesKey("fasting_notifications_enabled")
     private val lastFastingNotificationTimeKey = androidx.datastore.preferences.core.longPreferencesKey("last_fasting_notification_time")
+    private val strictFastingEnabledKey = booleanPreferencesKey("strict_fasting_enabled")
+    private val strictFastingStartKey = stringPreferencesKey("strict_fasting_start")
+    private val strictFastingStopKey = stringPreferencesKey("strict_fasting_stop")
     private val apiKeyEnabledKey = booleanPreferencesKey("api_key_enabled")
     private val apiKeyVerificationStatusKey = stringPreferencesKey("api_key_verification_status")
     private val geminiModelKey = stringPreferencesKey("gemini_model")
@@ -121,6 +124,24 @@ class SettingsRepository(private val context: Context) {
 
     val lastFastingNotificationTime: Flow<Long> = context.settingsDataStore.data.map { prefs ->
         prefs[lastFastingNotificationTimeKey] ?: 0L
+    }
+
+    /**
+     * Strict fasting: while the clock sits inside the daily window below, the app behaves as if
+     * photo logging were off and re-logging a previously logged food is blocked too. Times are
+     * "HH:mm"; a stop at or before the start wraps past midnight (an overnight fast). Missing
+     * or unparseable times leave the mode inert rather than blocking everything.
+     */
+    val strictFastingEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[strictFastingEnabledKey] ?: false
+    }
+
+    val strictFastingStart: Flow<String> = context.settingsDataStore.data.map { prefs ->
+        prefs[strictFastingStartKey] ?: ""
+    }
+
+    val strictFastingStop: Flow<String> = context.settingsDataStore.data.map { prefs ->
+        prefs[strictFastingStopKey] ?: ""
     }
 
     val apiKeyEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
@@ -244,6 +265,24 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    suspend fun setStrictFastingEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[strictFastingEnabledKey] = enabled
+        }
+    }
+
+    suspend fun setStrictFastingStart(time: String) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[strictFastingStartKey] = time
+        }
+    }
+
+    suspend fun setStrictFastingStop(time: String) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[strictFastingStopKey] = time
+        }
+    }
+
     suspend fun setApiKeyEnabled(enabled: Boolean) {
         context.settingsDataStore.edit { prefs ->
             prefs[apiKeyEnabledKey] = enabled
@@ -317,5 +356,31 @@ class SettingsRepository(private val context: Context) {
                 remove("last_log_time")
             }
         }.apply()
+    }
+}
+
+/**
+ * Parses a 24-hour "H:mm"/"HH:mm" time. The minutes must be two digits so a half-typed
+ * "9:3" never lands as 09:03; null when the text isn't a valid time.
+ */
+fun parseTimeOfDay(value: String): java.time.LocalTime? {
+    val parts = value.split(":")
+    if (parts.size != 2 || parts[1].length != 2) return null
+    val hour = parts[0].toIntOrNull() ?: return null
+    val minute = parts[1].toIntOrNull() ?: return null
+    return runCatching { java.time.LocalTime.of(hour, minute) }.getOrNull()
+}
+
+/**
+ * True when [now] falls in the strict-fasting window [start, stop). A stop at or before the
+ * start wraps past midnight (an overnight fast); equal times block the whole day. Null bounds
+ * (missing or unparseable) keep the mode inert.
+ */
+fun isStrictFastingWindowActive(start: java.time.LocalTime?, stop: java.time.LocalTime?, now: java.time.LocalTime): Boolean {
+    if (start == null || stop == null) return false
+    return if (start.isBefore(stop)) {
+        !now.isBefore(start) && now.isBefore(stop)
+    } else {
+        !now.isBefore(start) || now.isBefore(stop)
     }
 }

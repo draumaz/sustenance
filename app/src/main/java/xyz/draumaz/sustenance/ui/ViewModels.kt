@@ -279,6 +279,9 @@ class SettingsViewModel(
     val fastBreakingCalories = repository.fastBreakingCalories.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
     val fastingGoalHours = repository.fastingGoalHours.stateIn(viewModelScope, SharingStarted.Eagerly, 16f)
     val fastingNotificationsEnabled = repository.fastingNotificationsEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val strictFastingEnabled = repository.strictFastingEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val strictFastingStart = repository.strictFastingStart.stateIn(viewModelScope, SharingStarted.Eagerly, "")
+    val strictFastingStop = repository.strictFastingStop.stateIn(viewModelScope, SharingStarted.Eagerly, "")
     val apiKeyEnabled = repository.apiKeyEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val apiKey = repository.apiKey.stateIn(viewModelScope, SharingStarted.Eagerly, "")
     val apiKeyVerificationStatus = repository.apiKeyVerificationStatus.stateIn(viewModelScope, SharingStarted.Eagerly, VerificationStatus.IDLE)
@@ -337,6 +340,18 @@ class SettingsViewModel(
 
     fun setFastingNotificationsEnabled(enabled: Boolean) {
         viewModelScope.launch { repository.setFastingNotificationsEnabled(enabled) }
+    }
+
+    fun setStrictFastingEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.setStrictFastingEnabled(enabled) }
+    }
+
+    fun setStrictFastingStart(time: String) {
+        viewModelScope.launch { repository.setStrictFastingStart(time) }
+    }
+
+    fun setStrictFastingStop(time: String) {
+        viewModelScope.launch { repository.setStrictFastingStop(time) }
     }
 
     fun setApiKeyEnabled(enabled: Boolean) {

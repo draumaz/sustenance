@@ -39,10 +39,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.BurstMode
+import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Psychology
@@ -66,6 +68,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.ui.graphics.Color
 import xyz.draumaz.sustenance.util.GeminiManager
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -120,6 +124,7 @@ import xyz.draumaz.sustenance.data.VerificationStatus
 import xyz.draumaz.sustenance.BuildConfig
 import xyz.draumaz.sustenance.data.SettingsRepository
 import xyz.draumaz.sustenance.data.parseDecimal
+import xyz.draumaz.sustenance.data.parseTimeOfDay
 import xyz.draumaz.sustenance.ui.SettingsViewModel
 import kotlinx.coroutines.launch
 import androidx.core.net.toUri
@@ -381,6 +386,73 @@ fun SettingsScreen(
                         supportingText = { Text(stringResource(R.string.fast_breaking_calories_summary)) }
                     )
                     Spacer(Modifier.size(8.dp))
+                }
+
+                // Strict fasting: while the clock sits inside the window below, photo logging
+                // behaves as if it were disabled and re-logging a past food is blocked too
+                // (enforced in MainNav, which owns every logging entry point).
+                val strictFastingEnabled by vm.strictFastingEnabled.collectAsState()
+                val strictFastingStart by vm.strictFastingStart.collectAsState()
+                val strictFastingStop by vm.strictFastingStop.collectAsState()
+                ToggleRow(
+                    icon = Icons.Rounded.Lock,
+                    title = stringResource(R.string.strict_fasting),
+                    subtitle = stringResource(R.string.strict_fasting_summary),
+                    checked = strictFastingEnabled,
+                    onToggle = { vm.setStrictFastingEnabled(!strictFastingEnabled) }
+                )
+
+                RevealedRows(visible = strictFastingEnabled) {
+                    // Tapping a field opens a clock dial instead of taking typed numbers: the
+                    // window is two plain times, so free text only invites typos. Declared here,
+                    // above the Row, so the dialogs below the Row can see them too.
+                    var pickingStart by remember { mutableStateOf(false) }
+                    var pickingStop by remember { mutableStateOf(false) }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StrictFastingTimeField(
+                            value = strictFastingStart,
+                            label = stringResource(R.string.strict_fasting_start),
+                            onClick = { pickingStart = true },
+                            modifier = Modifier.weight(1f),
+                        )
+                        StrictFastingTimeField(
+                            value = strictFastingStop,
+                            label = stringResource(R.string.strict_fasting_stop),
+                            onClick = { pickingStop = true },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    // A typical overnight fast seeds the dials before anything is stored.
+                    if (pickingStart) {
+                        StrictFastingTimePickerDialog(
+                            label = stringResource(R.string.strict_fasting_start),
+                            initial = parseTimeOfDay(strictFastingStart),
+                            fallbackHour = 20,
+                            onDismiss = { pickingStart = false },
+                            onConfirm = { time ->
+                                pickingStart = false
+                                vm.setStrictFastingStart(time.toString())
+                            },
+                        )
+                    }
+                    if (pickingStop) {
+                        StrictFastingTimePickerDialog(
+                            label = stringResource(R.string.strict_fasting_stop),
+                            initial = parseTimeOfDay(strictFastingStop),
+                            fallbackHour = 6,
+                            onDismiss = { pickingStop = false },
+                            onConfirm = { time ->
+                                pickingStop = false
+                                vm.setStrictFastingStop(time.toString())
+                            },
+                        )
+                    }
                 }
 
                 val fastingNotificationsSetting by vm.fastingNotificationsEnabled.collectAsState()
@@ -977,6 +1049,80 @@ private fun SettingRow(
 
 /** Green used to mark a verified API key / model. */
 private val VerifiedColor = Color(0xFF4CAF50)
+
+/**
+ * A read-only text field styled like the settings' other inputs but tap-to-open: the field
+ * itself consumes touches for cursor/selection handling, so a `clickable` chained onto it never
+ * fires. Instead a transparent catcher sits on top — hit-tested first — and carries the gesture.
+ */
+@Composable
+private fun StrictFastingTimeField(
+    value: String,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = {},
+            readOnly = true,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text(label) },
+            placeholder = { Text("--:--") },
+            trailingIcon = {
+                Icon(
+                    Icons.Rounded.AccessTime,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+        )
+        Box(
+            Modifier
+                .matchParentSize()
+                .clip(MaterialTheme.shapes.extraSmall)
+                .clickable(onClick = onClick),
+        )
+    }
+}
+
+/**
+ * Strict fasting's start/stop picker: a Material 3 clock dial in a dialog. The dial is 24-hour
+ * to match the "HH:mm" the app stores and shows; [fallbackHour] seeds it before anything is
+ * stored (the start defaults to an evening, the stop to early morning — a typical overnight
+ * fast). [initial], when present, wins over the fallback.
+ */
+@Composable
+private fun StrictFastingTimePickerDialog(
+    label: String,
+    initial: java.time.LocalTime?,
+    fallbackHour: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (java.time.LocalTime) -> Unit,
+) {
+    val state = rememberTimePickerState(
+        initialHour = initial?.hour ?: fallbackHour,
+        initialMinute = initial?.minute ?: 0,
+        is24Hour = true,
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(label) },
+        text = { TimePicker(state = state) },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(java.time.LocalTime.of(state.hour, state.minute)) }) {
+                Text(stringResource(android.R.string.ok))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(android.R.string.cancel))
+            }
+        },
+    )
+}
 
 @Composable
 private fun verificationFieldColors(status: VerificationStatus) = when (status) {

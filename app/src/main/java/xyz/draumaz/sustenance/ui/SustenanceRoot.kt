@@ -67,6 +67,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -75,6 +76,7 @@ import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -111,6 +113,8 @@ import xyz.draumaz.sustenance.data.GoalsRepository
 import xyz.draumaz.sustenance.data.HealthConnectManager
 import xyz.draumaz.sustenance.data.Metric
 import xyz.draumaz.sustenance.data.SettingsRepository
+import xyz.draumaz.sustenance.data.isStrictFastingWindowActive
+import xyz.draumaz.sustenance.data.parseTimeOfDay
 import xyz.draumaz.sustenance.ui.components.BINGE_CHECK_WINDOW
 import xyz.draumaz.sustenance.ui.components.BingeCheckDialog
 import xyz.draumaz.sustenance.ui.components.ExpressiveNavigationBar
@@ -133,6 +137,9 @@ import xyz.draumaz.sustenance.util.GeminiManager
 import xyz.draumaz.sustenance.widget.WidgetUpdateWorker
 
 private const val HEALTH_CONNECT_PACKAGE = "com.google.android.apps.healthdata"
+
+/** How often MainNav re-checks the strict-fasting window while the mode is on. */
+private const val STRICT_FASTING_TICK_MS = 30_000L
 
 private fun decodeDownsampledBitmap(context: android.content.Context, uri: Uri, maxDim: Int = 1024): Bitmap? {
     return try {
@@ -387,6 +394,44 @@ private fun MainNav(
     val gramIncrementEnabled by settingsRepo.gramIncrementEnabled.collectAsState(initial = false)
     val gramIncrement by settingsRepo.gramIncrement.collectAsState(initial = null)
     val ketoMode by settingsRepo.ketoMode.collectAsState(initial = false)
+
+    // Strict fasting: while the clock sits inside the configured window, every logging path
+    // below is blocked (see blockedByStrictFasting) and the Log button hides as if photo
+    // logging were off. Re-checked on a tick so the button appears and disappears on its own
+    // as the window opens and closes, even while the app sits on Today.
+    val strictFastingEnabled by settingsRepo.strictFastingEnabled.collectAsState(initial = false)
+    val strictFastingStart by settingsRepo.strictFastingStart.collectAsState(initial = "")
+    val strictFastingStop by settingsRepo.strictFastingStop.collectAsState(initial = "")
+    var strictNow by remember { mutableStateOf(java.time.LocalTime.now()) }
+    LaunchedEffect(strictFastingEnabled) {
+        if (!strictFastingEnabled) return@LaunchedEffect
+        while (true) {
+            strictNow = java.time.LocalTime.now()
+            delay(STRICT_FASTING_TICK_MS)
+        }
+    }
+    val strictFastingActive = strictFastingEnabled && isStrictFastingWindowActive(
+        parseTimeOfDay(strictFastingStart), parseTimeOfDay(strictFastingStop), strictNow
+    )
+
+    // Composition-aware resources for the toast below; reading LocalResources.current inside
+    // the callback would throw, so it's captured here while composition is active.
+    val resources = LocalResources.current
+
+    /**
+     * Strict-fasting gate shared by every logging entry point. Returns true when the attempt
+     * was blocked (and told the user why), so callers can bail out.
+     */
+    fun blockedByStrictFasting(): Boolean {
+        if (!strictFastingActive) return false
+        Toast.makeText(
+            currentContext,
+            resources.getString(R.string.strict_fasting_active, parseTimeOfDay(strictFastingStop)),
+            Toast.LENGTH_SHORT
+        ).show()
+        return true
+    }
+
     val currentTotals by produceState(initialValue = emptyMap<Metric, Float>(), goals, ketoMode, manager) {
         suspend fun update() {
             val dashboard = manager.readDashboard(goals, ketoMode, 0)
@@ -435,6 +480,11 @@ private fun MainNav(
     }
 
     suspend fun logFood(nutrients: FoodNutrients, servingCount: Double, timestamp: Instant) {
+        // The window can open while the review dialog is up; the write is the last gate.
+        if (blockedByStrictFasting()) {
+            pendingNutrients = null
+            return
+        }
         try {
             manager.writeNutrition(nutrients, servingCount, timestamp)
             pendingNutrients = null
@@ -480,7 +530,7 @@ private fun MainNav(
     val apiKeyEnabled by settingsRepo.apiKeyEnabled.collectAsStateWithLifecycle(initialValue = false)
     val apiKey by settingsRepo.apiKey.collectAsStateWithLifecycle(initialValue = "")
     val geminiModel by settingsRepo.geminiModel.collectAsStateWithLifecycle(initialValue = GeminiManager.DEFAULT_MODEL)
-    val hasApiKey = apiKeyEnabled && apiKey.isNotEmpty()
+    val hasApiKey = apiKeyEnabled && apiKey.isNotEmpty() && !strictFastingActive
 
     /**
      * Sends [photos] (plus any typed context) to Gemini. On success the camera closes and the review
@@ -568,6 +618,10 @@ private fun MainNav(
 
     LaunchedEffect(sharedImageUris) {
         sharedImageUris?.let { uris ->
+            if (blockedByStrictFasting()) {
+                onSharedImagesConsumed()
+                return@let
+            }
             isCameraActive = true
             isBatchMode = true
             capturedBitmaps += withContext(Dispatchers.IO) {
@@ -594,7 +648,7 @@ private fun MainNav(
 
     LaunchedEffect(launchLog) {
         if (launchLog) {
-            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            if (!blockedByStrictFasting()) cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
             onLogConsumed()
         }
     }
@@ -746,7 +800,7 @@ private fun MainNav(
                         detail = {
                             MetricDetailPane(
                                 manager, goalsRepo, settingsRepo, selectedMetric, dashboardDateOffset,
-                                onReLog = { pendingNutrients = it },
+                                onReLog = { if (!blockedByStrictFasting()) pendingNutrients = it },
                                 onManagePermissions = onManagePermissions,
                                 // The pane follows the dashboard's day, so moving that moves both.
                                 onOpenDay = { requestedDay = it },
@@ -798,7 +852,7 @@ private fun MainNav(
                         detail = {
                             MetricDetailPane(
                                 manager, goalsRepo, settingsRepo, selectedMetric, dateOffset = 0,
-                                onReLog = { pendingNutrients = it },
+                                onReLog = { if (!blockedByStrictFasting()) pendingNutrients = it },
                                 onManagePermissions = onManagePermissions,
                             )
                         },
@@ -904,7 +958,7 @@ private fun MainNav(
                             settingsRepo = settingsRepo,
                             metric = metric,
                             dateOffset = if (offsetArg >= 0) offsetArg else dashboardDateOffset,
-                            onReLog = { pendingNutrients = it },
+                            onReLog = { if (!blockedByStrictFasting()) pendingNutrients = it },
                             onManagePermissions = onManagePermissions,
                             // Swap this detail for the picked day's, and move the dashboard to
                             // that day too, so going back lands on the day being looked at.
@@ -1075,7 +1129,7 @@ private fun MainNav(
                     query = historyQuery,
                     predictiveBackProgress = if (isHistoryActive) pbState.progress else 0f,
                     onItemSelected = { item ->
-                        pendingNutrients = item.nutrients
+                        if (!blockedByStrictFasting()) pendingNutrients = item.nutrients
                     },
                     onBack = { clearCapture() }
                 )
