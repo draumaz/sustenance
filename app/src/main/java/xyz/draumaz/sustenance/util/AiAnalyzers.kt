@@ -48,8 +48,6 @@ object AiAnalyzers {
             AiProviders.PROVIDER_GEMINI -> GeminiFoodAnalyzer(key, name)
             AiProviders.PROVIDER_OPENROUTER ->
                 OpenAiCompatFoodAnalyzer(AiProviders.OPENROUTER, key, name)
-            AiProviders.PROVIDER_GOOGLE ->
-                OpenAiCompatFoodAnalyzer(AiProviders.GOOGLE, key, name)
             AiProviders.PROVIDER_OPENAI ->
                 OpenAiCompatFoodAnalyzer(AiProviders.OPENAI, key, name)
             AiProviders.PROVIDER_ANTHROPIC ->

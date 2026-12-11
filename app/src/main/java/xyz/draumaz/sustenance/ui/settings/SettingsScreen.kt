@@ -674,7 +674,7 @@ fun SettingsScreen(
                         // Photos are the most personal thing the app sends anywhere, so say
                         // plainly where they can end up.
                         supportingText = { Text(stringResource(
-                            if (isGemini || aiProviderId == AiProviders.PROVIDER_GOOGLE) R.string.api_key_privacy_note
+                            if (isGemini) R.string.api_key_privacy_note
                             else R.string.ai_key_privacy_note
                         )) },
                         visualTransformation = if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
@@ -723,7 +723,9 @@ fun SettingsScreen(
                             }
                         },
                         modifier = Modifier.weight(1f),
-                        prefix = if (isGemini) { { Text("gemini-") } } else null,
+                        // Always a lambda: the nested `if (isGemini) { { … } }` form silently
+                        // dropped the prefix slot. Empty when another provider is chosen.
+                        prefix = { if (isGemini) Text("gemini-") },
                         placeholder = { Text(stringResource(modelPlaceholderRes(aiProviderId)), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)) },
                         singleLine = true,
                         label = { Text(stringResource(if (isGemini) R.string.gemini_model else R.string.ai_model)) },
@@ -1280,7 +1282,6 @@ private fun VerifyButton(
 @androidx.annotation.StringRes
 private fun providerLabelRes(providerId: String): Int = when (providerId) {
     AiProviders.PROVIDER_OPENROUTER -> R.string.provider_openrouter
-    AiProviders.PROVIDER_GOOGLE -> R.string.provider_google
     AiProviders.PROVIDER_OPENAI -> R.string.provider_openai
     AiProviders.PROVIDER_ANTHROPIC -> R.string.provider_anthropic
     else -> R.string.provider_gemini
@@ -1300,6 +1301,5 @@ private fun modelPlaceholderRes(providerId: String): Int = when (providerId) {
     AiProviders.PROVIDER_OPENROUTER -> R.string.model_placeholder_openrouter
     AiProviders.PROVIDER_OPENAI -> R.string.model_placeholder_openai
     AiProviders.PROVIDER_ANTHROPIC -> R.string.model_placeholder_anthropic
-    AiProviders.PROVIDER_GOOGLE -> R.string.model_placeholder_google
     else -> R.string.model_placeholder_gemini
 }

@@ -160,7 +160,6 @@
     <string name="provider_openrouter">OpenRouter</string>
     <string name="provider_openai">OpenAI</string>
     <string name="provider_anthropic">Anthropic</string>
-    <string name="provider_google">Google AI Studio</string>
     <string name="ai_food_logging_summary">Нужен API-ключ выбранного провайдера</string>
     <string name="ai_key_privacy_note">Ваши фото и запросы отправляются выбранному провайдеру согласно его условиям.</string>
     <string name="ai_model">Модель</string>
@@ -172,7 +171,6 @@
     <string name="model_placeholder_openrouter">автор/модель</string>
     <string name="model_placeholder_openai">gpt-…</string>
     <string name="model_placeholder_anthropic">claude-…</string>
-    <string name="model_placeholder_google">gemini-…</string>
     <string name="ai_picker_open">Выбрать модель</string>
     <string name="provider_quota_reached">Провайдер исчерпал лимит запросов. Попробуйте позже или выберите другого провайдера в настройках.</string>
     <string name="ai_no_response">Модель не ответила</string>

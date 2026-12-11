@@ -160,7 +160,6 @@
     <string name="provider_openrouter">OpenRouter</string>
     <string name="provider_openai">OpenAI</string>
     <string name="provider_anthropic">Anthropic</string>
-    <string name="provider_google">Google AI Studio</string>
     <string name="ai_food_logging_summary">Needs an API key from the chosen provider</string>
     <string name="ai_key_privacy_note">Your photos and prompts are sent to the chosen provider under its terms.</string>
     <string name="ai_model">Model</string>
@@ -172,7 +171,6 @@
     <string name="model_placeholder_openrouter">author/model</string>
     <string name="model_placeholder_openai">gpt-…</string>
     <string name="model_placeholder_anthropic">claude-…</string>
-    <string name="model_placeholder_google">gemini-…</string>
     <string name="ai_picker_open">Browse models</string>
     <string name="provider_quota_reached">The provider has hit its rate limit or quota. Try again later, or pick another provider in Settings.</string>
     <string name="ai_no_response">No response from the model</string>

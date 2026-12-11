@@ -5,18 +5,19 @@ import java.net.URL
 /**
  * The AI providers Sustenance can log food and summarise days through, ported from Harmonic-HN's
  * AiSummaryProviders. "gemini" is Sustenance's own native-SDK provider (the legacy generativeai
- * client, kept for Google Search grounding on typed-food lookups); the other four all talk through
- * the chat-completions clients in [AiAnalyzers], with Anthropic on its own messages API.
+ * client, kept for Google Search grounding on typed-food lookups); the other three all talk
+ * through the chat-completions clients in [AiAnalyzers], with Anthropic on its own messages API.
  *
- * The "google" entry is Google's OpenAI-compatible endpoint at AI Studio, which shares the Gemini
- * API key, so it reuses the existing key secret rather than getting one of its own.
+ * Harmonic also lists Google's OpenAI-compatible AI Studio endpoint as a separate provider; it's
+ * deliberately not here, because it would be the same key and the same models as "gemini" with
+ * fewer features (no Search grounding). Anyone wanting Gemini models through another door picks
+ * OpenRouter and types a "google/..." ID.
  */
 object AiProviders {
     const val PROVIDER_GEMINI: String = "gemini"
     const val PROVIDER_OPENAI: String = "openai"
     const val PROVIDER_ANTHROPIC: String = "anthropic"
     const val PROVIDER_OPENROUTER: String = "openrouter"
-    const val PROVIDER_GOOGLE: String = "google"
 
     // OpenRouter routing variants are not part of direct-provider model IDs. Only these known
     // suffixes are stripped, so direct IDs with other colons (e.g. OpenAI fine-tunes beginning
@@ -37,13 +38,8 @@ object AiProviders {
         PROVIDER_OPENROUTER, "OpenRouter", "https://openrouter.ai/api/v1", null, null,
     )
 
-    val GOOGLE: Provider = Provider(
-        PROVIDER_GOOGLE, "Google AI Studio", "https://generativelanguage.googleapis.com/v1beta/openai",
-        "Google AI Studio", "google",
-    )
-
     /** Order shown in the Settings provider picker. */
-    val ALL: List<Provider> = listOf(GEMINI, OPENROUTER, GOOGLE, OPENAI, ANTHROPIC)
+    val ALL: List<Provider> = listOf(GEMINI, OPENROUTER, OPENAI, ANTHROPIC)
 
     fun byId(id: String?): Provider? = ALL.firstOrNull { it.id == id } ?: GEMINI
 

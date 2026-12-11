@@ -82,7 +82,6 @@ class SettingsRepository(private val context: Context) {
     private val geminiModelKey = stringPreferencesKey("gemini_model")
     private val geminiModelVerificationStatusKey = stringPreferencesKey("gemini_model_verification_status")
     private val openRouterModelKey = stringPreferencesKey("model_openrouter")
-    private val googleModelKey = stringPreferencesKey("model_google")
     private val openAiModelKey = stringPreferencesKey("model_openai")
     private val anthropicModelKey = stringPreferencesKey("model_anthropic")
     private val pinnedHistoryItemsKey = stringSetPreferencesKey("pinned_history_items")
@@ -216,14 +215,13 @@ class SettingsRepository(private val context: Context) {
         AiProviders.PROVIDER_OPENROUTER -> openRouterApiKeyKey
         AiProviders.PROVIDER_OPENAI -> openAiApiKeyKey
         AiProviders.PROVIDER_ANTHROPIC -> anthropicApiKeyKey
-        // Gemini's native SDK and Google's OpenAI-compatible endpoint share the AI Studio key.
+        // Gemini's key is the AI Studio key; everything else has its own.
         else -> apiKeyKey
     }
 
     private fun modelKeyFor(providerId: String) = when (providerId) {
         AiProviders.PROVIDER_GEMINI -> geminiModelKey
         AiProviders.PROVIDER_OPENROUTER -> openRouterModelKey
-        AiProviders.PROVIDER_GOOGLE -> googleModelKey
         AiProviders.PROVIDER_OPENAI -> openAiModelKey
         AiProviders.PROVIDER_ANTHROPIC -> anthropicModelKey
         else -> geminiModelKey

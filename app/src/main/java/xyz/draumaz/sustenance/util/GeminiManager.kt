@@ -118,7 +118,17 @@ class GeminiManager(
         } catch (e: Exception) {
             Log.e("GeminiManager", "Verification failed", e)
             val msg = e.localizedMessage ?: e.message ?: e.javaClass.simpleName
-            Result.failure(Exception(msg))
+            // When Google refuses the request the legacy SDK can't even parse the error body
+            // (MissingFieldException on 'details'), so the raw message is serialization noise.
+            // Say what it means instead.
+            val clean = if (msg.contains("Unexpected Response", ignoreCase = true) ||
+                msg.contains("MissingFieldException")
+            ) {
+                "Gemini rejected the key or model"
+            } else {
+                msg
+            }
+            Result.failure(Exception(clean))
         }
     }
 

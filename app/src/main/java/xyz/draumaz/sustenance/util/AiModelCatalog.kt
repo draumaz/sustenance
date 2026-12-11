@@ -47,9 +47,10 @@ data class AiModel(
 
     fun formattedOutputPrice(): String = formatPerMillion(outputPrice)
 
+    /** Just the compact token count; the picker's chip adds the word "context". */
     fun formatContext(): String? = contextLength
         .takeIf { it > 0 }
-        ?.let { "${compactTokens(it)} context" }
+        ?.let { compactTokens(it) }
 
     private fun formatPerMillion(perTokenPrice: Double): String {
         if (perTokenPrice.isNaN()) return "—"

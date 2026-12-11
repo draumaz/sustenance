@@ -45,11 +45,6 @@ class AiProvidersTest {
     }
 
     @Test
-    fun `google's openai-compat endpoint keeps full model names`() {
-        assertEquals("gemini-3.5-flash-lite", AiProviders.getModelForRequest(AiProviders.GOOGLE, "gemini-3.5-flash-lite"))
-    }
-
-    @Test
     fun `byId falls back to gemini for unknown or missing providers`() {
         assertEquals(AiProviders.GEMINI, AiProviders.byId(null))
         assertEquals(AiProviders.GEMINI, AiProviders.byId("nonsense"))
