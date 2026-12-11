@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import xyz.draumaz.sustenance.util.AiProviders
 import xyz.draumaz.sustenance.util.GeminiManager
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -26,6 +27,14 @@ enum class VerificationStatus {
 }
 
 private val apiKeyKey = stringPreferencesKey("api_key")
+
+// Keys for the chat providers added alongside Gemini. Every key lives in the secrets store like
+// the Gemini one; "google" reuses apiKeyKey because AI Studio's OpenAI-compatible endpoint takes
+// the same key the native Gemini SDK uses.
+private val openRouterApiKeyKey = stringPreferencesKey("openrouter_api_key")
+private val openAiApiKeyKey = stringPreferencesKey("openai_api_key")
+private val anthropicApiKeyKey = stringPreferencesKey("anthropic_api_key")
+private val aiProviderKey = stringPreferencesKey("ai_provider")
 
 // The Gemini API key lives in its own file so it can be excluded from backups (see
 // res/xml/data_extraction_rules.xml). Older installs kept it in sustenance_settings; move it over.
@@ -72,6 +81,10 @@ class SettingsRepository(private val context: Context) {
     private val apiKeyVerificationStatusKey = stringPreferencesKey("api_key_verification_status")
     private val geminiModelKey = stringPreferencesKey("gemini_model")
     private val geminiModelVerificationStatusKey = stringPreferencesKey("gemini_model_verification_status")
+    private val openRouterModelKey = stringPreferencesKey("model_openrouter")
+    private val googleModelKey = stringPreferencesKey("model_google")
+    private val openAiModelKey = stringPreferencesKey("model_openai")
+    private val anthropicModelKey = stringPreferencesKey("model_anthropic")
     private val pinnedHistoryItemsKey = stringSetPreferencesKey("pinned_history_items")
     private val goalSetupPendingKey = booleanPreferencesKey("goal_setup_pending")
     private val goalSetupDeferredKey = booleanPreferencesKey("goal_setup_deferred")
@@ -162,6 +175,58 @@ class SettingsRepository(private val context: Context) {
 
     val geminiModelVerificationStatus: Flow<VerificationStatus> = context.settingsDataStore.data.map { prefs ->
         VerificationStatus.fromStored(prefs[geminiModelVerificationStatusKey])
+    }
+
+    /**
+     * The provider food logging and the day summary run through. Defaults to Gemini so existing
+     * installs keep their configured key and model untouched.
+     */
+    val aiProvider: Flow<String> = context.settingsDataStore.data.map { prefs ->
+        prefs[aiProviderKey] ?: AiProviders.PROVIDER_GEMINI
+    }
+
+    /** The key for [providerId]; "gemini" and "google" share the one AI Studio key. */
+    fun apiKeyFor(providerId: String): Flow<String> = context.secretsDataStore.data.map { prefs ->
+        prefs[secretKeyFor(providerId)] ?: ""
+    }
+
+    /** The model for [providerId] as entered in Settings (Gemini without its "gemini-" prefix). */
+    fun modelFor(providerId: String): Flow<String> = context.settingsDataStore.data.map { prefs ->
+        prefs[modelKeyFor(providerId)] ?: ""
+    }
+
+    /**
+     * The last "verify" result for [providerId]'s key or model. Gemini keeps its original two
+     * keys so an existing install's status survives; other providers get per-provider keys.
+     */
+    fun apiKeyVerificationStatusFor(providerId: String): Flow<VerificationStatus> =
+        if (providerId == AiProviders.PROVIDER_GEMINI) apiKeyVerificationStatus
+        else statusFlow("ai_key_status_$providerId")
+
+    fun modelVerificationStatusFor(providerId: String): Flow<VerificationStatus> =
+        if (providerId == AiProviders.PROVIDER_GEMINI) geminiModelVerificationStatus
+        else statusFlow("ai_model_status_$providerId")
+
+    private fun statusFlow(key: String): Flow<VerificationStatus> =
+        context.settingsDataStore.data.map { prefs ->
+            VerificationStatus.fromStored(prefs[stringPreferencesKey(key)])
+        }
+
+    private fun secretKeyFor(providerId: String) = when (providerId) {
+        AiProviders.PROVIDER_OPENROUTER -> openRouterApiKeyKey
+        AiProviders.PROVIDER_OPENAI -> openAiApiKeyKey
+        AiProviders.PROVIDER_ANTHROPIC -> anthropicApiKeyKey
+        // Gemini's native SDK and Google's OpenAI-compatible endpoint share the AI Studio key.
+        else -> apiKeyKey
+    }
+
+    private fun modelKeyFor(providerId: String) = when (providerId) {
+        AiProviders.PROVIDER_GEMINI -> geminiModelKey
+        AiProviders.PROVIDER_OPENROUTER -> openRouterModelKey
+        AiProviders.PROVIDER_GOOGLE -> googleModelKey
+        AiProviders.PROVIDER_OPENAI -> openAiModelKey
+        AiProviders.PROVIDER_ANTHROPIC -> anthropicModelKey
+        else -> geminiModelKey
     }
 
     val pinnedHistoryItems: Flow<Set<String>> = context.settingsDataStore.data.map { prefs ->
@@ -310,6 +375,42 @@ class SettingsRepository(private val context: Context) {
     suspend fun setGeminiModelVerificationStatus(status: VerificationStatus) {
         context.settingsDataStore.edit { prefs ->
             prefs[geminiModelVerificationStatusKey] = status.name.lowercase()
+        }
+    }
+
+    suspend fun setAiProvider(providerId: String) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[aiProviderKey] = providerId
+        }
+    }
+
+    suspend fun setApiKeyFor(providerId: String, key: String) {
+        context.secretsDataStore.edit { prefs ->
+            prefs[secretKeyFor(providerId)] = key
+        }
+    }
+
+    suspend fun setModelFor(providerId: String, model: String) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[modelKeyFor(providerId)] = model
+        }
+    }
+
+    suspend fun setApiKeyVerificationStatusFor(providerId: String, status: VerificationStatus) {
+        val key = stringPreferencesKey(
+            if (providerId == AiProviders.PROVIDER_GEMINI) "api_key_verification_status" else "ai_key_status_$providerId"
+        )
+        context.settingsDataStore.edit { prefs ->
+            prefs[key] = status.name.lowercase()
+        }
+    }
+
+    suspend fun setModelVerificationStatusFor(providerId: String, status: VerificationStatus) {
+        val key = stringPreferencesKey(
+            if (providerId == AiProviders.PROVIDER_GEMINI) "gemini_model_verification_status" else "ai_model_status_$providerId"
+        )
+        context.settingsDataStore.edit { prefs ->
+            prefs[key] = status.name.lowercase()
         }
     }
 

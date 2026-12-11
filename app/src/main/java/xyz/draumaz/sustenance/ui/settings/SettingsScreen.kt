@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Scale
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.Visibility
@@ -57,6 +58,11 @@ import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import android.widget.Toast
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -71,6 +77,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.ui.graphics.Color
+import xyz.draumaz.sustenance.util.AiAnalyzers
+import xyz.draumaz.sustenance.util.AiModelCatalog
+import xyz.draumaz.sustenance.util.AiProviders
 import xyz.draumaz.sustenance.util.GeminiManager
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.Text
@@ -516,26 +525,35 @@ fun SettingsScreen(
         }
     }
 
-    val geminiSection: @Composable () -> Unit = {
-        SectionLabel(stringResource(R.string.section_gemini))
+    val aiSection: @Composable () -> Unit = {
+        SectionLabel(stringResource(R.string.section_ai))
         SettingsCard {
             val apiKeyEnabled by vm.apiKeyEnabled.collectAsState()
-            val apiKey by vm.apiKey.collectAsState()
+            val aiProviderId by vm.aiProvider.collectAsState()
+            // Key, model and verification status all belong to the selected provider; every
+            // flow below is re-collected when the provider changes.
+            // Remembered per provider: the flows are cold DataStore reads, and a fresh instance
+            // each recomposition would restart their collection.
+            val apiKey by remember(aiProviderId) { vm.apiKeyFor(aiProviderId) }.collectAsState(initial = "")
+            val aiModel by remember(aiProviderId) { vm.modelFor(aiProviderId) }.collectAsState(initial = "")
             // Local edits win over the stored values, so a save landing mid-typing can't reset the field.
-            var editedApiKey by remember { mutableStateOf<String?>(null) }
+            var editedApiKey by remember(aiProviderId) { mutableStateOf<String?>(null) }
             val tempApiKey = editedApiKey ?: apiKey
-            val apiKeyVerificationStatus by vm.apiKeyVerificationStatus.collectAsState()
+            val apiKeyVerificationStatus by remember(aiProviderId) { vm.apiKeyVerificationStatusFor(aiProviderId) }.collectAsState(initial = VerificationStatus.IDLE)
             var isApiKeyVerifying by remember { mutableStateOf(false) }
 
-            val geminiModel by vm.geminiModel.collectAsState()
-            var editedGeminiModel by remember { mutableStateOf<String?>(null) }
-            val tempGeminiModel = editedGeminiModel ?: geminiModel.removePrefix("gemini-")
-            val geminiModelVerificationStatus by vm.geminiModelVerificationStatus.collectAsState()
+            var editedModel by remember(aiProviderId) { mutableStateOf<String?>(null) }
+            val tempModel = editedModel ?: aiModel
+            val modelVerificationStatus by remember(aiProviderId) { vm.modelVerificationStatusFor(aiProviderId) }.collectAsState(initial = VerificationStatus.IDLE)
             var isModelVerifying by remember { mutableStateOf(false) }
+            var showModelPicker by remember { mutableStateOf(false) }
+            var providerMenuExpanded by remember { mutableStateOf(false) }
+            val catalog = remember { AiModelCatalog() }
+            val isGemini = aiProviderId == AiProviders.PROVIDER_GEMINI
 
             // Both verify buttons make the same test call with the current key + model;
             // they differ only in which status they update and the failure message.
-            fun verifyGemini(
+            fun verifyAi(
                 @StringRes failureMessage: Int,
                 setStatus: (VerificationStatus) -> Unit,
                 setVerifying: (Boolean) -> Unit,
@@ -546,9 +564,16 @@ fun SettingsScreen(
                     setStatus(VerificationStatus.ERROR)
                     return
                 }
+                val analyzer = AiAnalyzers.forProvider(aiProviderId, key, tempModel.trim())
+                if (analyzer == null) {
+                    // Key is there but the model isn't: nothing to verify against.
+                    Toast.makeText(context, R.string.invalid_model_name, Toast.LENGTH_SHORT).show()
+                    setStatus(VerificationStatus.ERROR)
+                    return
+                }
                 setVerifying(true)
                 scope.launch {
-                    val result = GeminiManager(key, GeminiManager.modelName(tempGeminiModel)).verifyModel()
+                    val result = analyzer.verifyModel()
                     setVerifying(false)
                     if (result.isSuccess) {
                         setStatus(VerificationStatus.SUCCESS)
@@ -569,7 +594,8 @@ fun SettingsScreen(
                 // the missing piece here, where the key goes.
                 subtitle = stringResource(
                     if (apiKeyEnabled && apiKey.isBlank()) R.string.food_logging_needs_key
-                    else R.string.food_logging_summary
+                    else if (isGemini) R.string.food_logging_summary
+                    else R.string.ai_food_logging_summary
                 ),
                 checked = apiKeyEnabled,
                 onToggle = { vm.setApiKeyEnabled(!apiKeyEnabled) }
@@ -577,29 +603,80 @@ fun SettingsScreen(
 
             RevealedRows(visible = apiKeyEnabled) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
+
+                // Provider picker: everything below is scoped to this provider's key and model.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    var apiKeyVisible by remember { mutableStateOf(false) }
+                    ExposedDropdownMenuBox(
+                        expanded = providerMenuExpanded,
+                        onExpandedChange = { providerMenuExpanded = it },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        OutlinedTextField(
+                            value = stringResource(providerLabelRes(aiProviderId)),
+                            onValueChange = {},
+                            readOnly = true,
+                            singleLine = true,
+                            label = { Text(stringResource(R.string.ai_provider)) },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = providerMenuExpanded) },
+                            modifier = Modifier
+                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                                .fillMaxWidth(),
+                        )
+                        ExposedDropdownMenu(
+                            expanded = providerMenuExpanded,
+                            onDismissRequest = { providerMenuExpanded = false },
+                        ) {
+                            AiProviders.ALL.forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(providerLabelRes(option.id))) },
+                                    onClick = {
+                                        providerMenuExpanded = false
+                                        if (option.id != aiProviderId) {
+                                            // Drop the previous provider's in-flight edits so the
+                                            // new provider's stored values show.
+                                            editedApiKey = null
+                                            editedModel = null
+                                            vm.setAiProvider(option.id)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.size(8.dp))
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    var apiKeyVisible by remember(aiProviderId) { mutableStateOf(false) }
                     OutlinedTextField(
                         value = tempApiKey,
                         onValueChange = {
                             editedApiKey = it
-                            vm.setApiKey(it)
+                            vm.setApiKeyFor(aiProviderId, it)
                             if (apiKeyVerificationStatus != VerificationStatus.IDLE) {
-                                vm.setApiKeyVerificationStatus(VerificationStatus.IDLE)
+                                vm.setApiKeyVerificationStatusFor(aiProviderId, VerificationStatus.IDLE)
                             }
                         },
                         modifier = Modifier.weight(1f),
-                        placeholder = { Text("AQ.", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)) },
+                        placeholder = { Text(stringResource(keyPlaceholderRes(aiProviderId)), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)) },
                         singleLine = true,
                         label = { Text(stringResource(R.string.api_key)) },
                         // Photos are the most personal thing the app sends anywhere, so say
                         // plainly where they can end up.
-                        supportingText = { Text(stringResource(R.string.api_key_privacy_note)) },
+                        supportingText = { Text(stringResource(
+                            if (isGemini || aiProviderId == AiProviders.PROVIDER_GOOGLE) R.string.api_key_privacy_note
+                            else R.string.ai_key_privacy_note
+                        )) },
                         visualTransformation = if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
                         colors = verificationFieldColors(apiKeyVerificationStatus),
                         trailingIcon = {
@@ -615,9 +692,9 @@ fun SettingsScreen(
                                     isVerifying = isApiKeyVerifying,
                                     contentDescription = stringResource(R.string.verify_api_key),
                                     onClick = {
-                                        verifyGemini(
+                                        verifyAi(
                                             R.string.api_key_invalid,
-                                            vm::setApiKeyVerificationStatus,
+                                            { vm.setApiKeyVerificationStatusFor(aiProviderId, it) },
                                         ) { isApiKeyVerifying = it }
                                     },
                                 )
@@ -634,33 +711,47 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     OutlinedTextField(
-                        value = tempGeminiModel,
+                        value = tempModel,
                         onValueChange = { newValue ->
-                            val cleaned = if (newValue.startsWith("gemini-")) newValue.removePrefix("gemini-") else newValue
-                            editedGeminiModel = cleaned
-                            vm.setGeminiModel(cleaned)
-                            if (geminiModelVerificationStatus != VerificationStatus.IDLE) {
-                                vm.setGeminiModelVerificationStatus(VerificationStatus.IDLE)
+                            // Gemini's field hides the "gemini-" prefix; other providers take
+                            // the model ID exactly as the provider spells it.
+                            val cleaned = if (isGemini && newValue.startsWith("gemini-")) newValue.removePrefix("gemini-") else newValue
+                            editedModel = cleaned
+                            vm.setModelFor(aiProviderId, cleaned)
+                            if (modelVerificationStatus != VerificationStatus.IDLE) {
+                                vm.setModelVerificationStatusFor(aiProviderId, VerificationStatus.IDLE)
                             }
                         },
                         modifier = Modifier.weight(1f),
-                        prefix = { Text("gemini-") },
-                        placeholder = { Text(GeminiManager.DEFAULT_MODEL, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)) },
+                        prefix = if (isGemini) { { Text("gemini-") } } else null,
+                        placeholder = { Text(stringResource(modelPlaceholderRes(aiProviderId)), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)) },
                         singleLine = true,
-                        label = { Text(stringResource(R.string.gemini_model)) },
-                        colors = verificationFieldColors(geminiModelVerificationStatus),
+                        label = { Text(stringResource(if (isGemini) R.string.gemini_model else R.string.ai_model)) },
+                        colors = verificationFieldColors(modelVerificationStatus),
                         trailingIcon = {
-                            VerifyButton(
-                                status = geminiModelVerificationStatus,
-                                isVerifying = isModelVerifying,
-                                contentDescription = stringResource(R.string.verify_model),
-                                onClick = {
-                                    verifyGemini(
-                                        R.string.invalid_model_name,
-                                        vm::setGeminiModelVerificationStatus,
-                                    ) { isModelVerifying = it }
-                                },
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (!isGemini) {
+                                    // OpenRouter's catalog (filtered to vision models) is the
+                                    // browse source for every non-native provider.
+                                    IconButton(onClick = { showModelPicker = true }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Search,
+                                            contentDescription = stringResource(R.string.ai_picker_open),
+                                        )
+                                    }
+                                }
+                                VerifyButton(
+                                    status = modelVerificationStatus,
+                                    isVerifying = isModelVerifying,
+                                    contentDescription = stringResource(R.string.verify_model),
+                                    onClick = {
+                                        verifyAi(
+                                            R.string.invalid_model_name,
+                                            { vm.setModelVerificationStatusFor(aiProviderId, it) },
+                                        ) { isModelVerifying = it }
+                                    },
+                                )
+                            }
                         }
                     )
                     Spacer(Modifier.size(8.dp))
@@ -675,6 +766,23 @@ fun SettingsScreen(
                     onToggle = { vm.setAlwaysBatch(!alwaysBatch) }
                 )
 
+            }
+
+            if (showModelPicker) {
+                AiModelPickerDialog(
+                    provider = AiProviders.byId(aiProviderId) ?: AiProviders.GEMINI,
+                    initialModel = tempModel,
+                    catalog = catalog,
+                    onDismiss = { showModelPicker = false },
+                    onSave = { selected ->
+                        showModelPicker = false
+                        editedModel = null
+                        vm.setModelFor(aiProviderId, selected)
+                        if (modelVerificationStatus != VerificationStatus.IDLE) {
+                            vm.setModelVerificationStatusFor(aiProviderId, VerificationStatus.IDLE)
+                        }
+                    },
+                )
             }
         }
     }
@@ -829,7 +937,7 @@ fun SettingsScreen(
                         if (threeColumns) {
                             SettingsColumn(Modifier.weight(1f)) {
                                 loggingSection()
-                                geminiSection()
+                                aiSection()
                             }
                             SettingsColumn(Modifier.weight(1f)) {
                                 appSection()
@@ -837,7 +945,7 @@ fun SettingsScreen(
                             }
                         } else {
                             SettingsColumn(Modifier.weight(1f)) {
-                                geminiSection()
+                                aiSection()
                                 appSection()
                                 aboutSection()
                             }
@@ -862,7 +970,7 @@ fun SettingsScreen(
                         fasting()
                     }
                     SettingsColumn(Modifier.weight(1f)) {
-                        geminiSection()
+                        aiSection()
                         appSection()
                         aboutSection()
                     }
@@ -883,7 +991,7 @@ fun SettingsScreen(
                     item { SettingsColumn { goalsSection() } }
                     item { SettingsColumn { loggingSection() } }
                     item { SettingsColumn { fastingSection() } }
-                    item { SettingsColumn { geminiSection() } }
+                    item { SettingsColumn { aiSection() } }
                     item { SettingsColumn { appSection() } }
                     item { SettingsColumn { aboutSection() } }
                 }
@@ -1166,4 +1274,32 @@ private fun VerifyButton(
                 .padding(6.dp)
         )
     }
+}
+
+/** Provider names in the picker come from resources, not the [AiProviders.Provider] labels. */
+@androidx.annotation.StringRes
+private fun providerLabelRes(providerId: String): Int = when (providerId) {
+    AiProviders.PROVIDER_OPENROUTER -> R.string.provider_openrouter
+    AiProviders.PROVIDER_GOOGLE -> R.string.provider_google
+    AiProviders.PROVIDER_OPENAI -> R.string.provider_openai
+    AiProviders.PROVIDER_ANTHROPIC -> R.string.provider_anthropic
+    else -> R.string.provider_gemini
+}
+
+@androidx.annotation.StringRes
+private fun keyPlaceholderRes(providerId: String): Int = when (providerId) {
+    AiProviders.PROVIDER_OPENROUTER -> R.string.key_placeholder_openrouter
+    AiProviders.PROVIDER_OPENAI -> R.string.key_placeholder_openai
+    AiProviders.PROVIDER_ANTHROPIC -> R.string.key_placeholder_anthropic
+    // Gemini's native SDK and Google's OpenAI endpoint share the AI Studio key.
+    else -> R.string.key_placeholder_aistudio
+}
+
+@androidx.annotation.StringRes
+private fun modelPlaceholderRes(providerId: String): Int = when (providerId) {
+    AiProviders.PROVIDER_OPENROUTER -> R.string.model_placeholder_openrouter
+    AiProviders.PROVIDER_OPENAI -> R.string.model_placeholder_openai
+    AiProviders.PROVIDER_ANTHROPIC -> R.string.model_placeholder_anthropic
+    AiProviders.PROVIDER_GOOGLE -> R.string.model_placeholder_google
+    else -> R.string.model_placeholder_gemini
 }

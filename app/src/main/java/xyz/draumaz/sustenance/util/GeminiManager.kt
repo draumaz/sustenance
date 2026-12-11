@@ -144,21 +144,8 @@ class GeminiManager(
             val response = model.generateContent(
                 content {
                     scaledBitmaps.forEach { image(it) }
-                    var prompt = """
-                        Return the nutrients for the food in the image(s) as JSON: food_item, serving_size (weight in grams, e.g. '150g'), calories (kcal), protein, carbs, fat, fiber, sugar, saturated_fat (all in grams), sodium (in milligrams), explanation. Use plain numbers for nutrient values.
-
-                        Nutrition labels come first. If any image shows a nutrition facts label, copy every value printed on it exactly, for the serving size printed on it. Never estimate, round or "correct" a value the label shows. Convert units only where needed (kJ to kcal only if kcal is missing; salt in grams to sodium in mg by multiplying by 400).
-
-                        Every nutrient field must have a real value. If the label leaves a nutrient out (often fiber, sugar, saturated fat or sodium), estimate it for that serving from the food, its ingredients and similar products. Don't return 0 just because a value isn't printed; use 0 only when the food genuinely contains none.
-
-                        Without a label, estimate everything from what you see.
-
-                        explanation is an array of plain-text points (no markdown), one per value you estimated rather than read from a label. Never include values read from a label. Each point is one brief sentence naming the specific evidence (restaurant or brand, ingredient, visual size cue, typical recipe) and the resulting number, following patterns like '[Source]'s [ingredient] is usually [preparation], putting [nutrient] around [amount].' or '[Object] looks about [size], so roughly [amount] total.' Only mention a restaurant or brand if it is visible in the image or given in the context. Without a label every value is estimated, so the explanation must never be empty: cover at least the portion size, calories and each macro. Leave it empty only when every value came from a label.
-                    """.trimIndent()
-                    if (!additionalInfo.isNullOrBlank()) {
-                        prompt += "\n\nContext: $additionalInfo"
-                    }
-                    text(prompt)
+                    // Shared with the OpenAI-compatible and Anthropic analyzers.
+                    text(FoodPrompts.imagePrompt(additionalInfo))
                 }
             )
             
@@ -191,27 +178,7 @@ class GeminiManager(
     }
 
     /** Parses the nutrient JSON, tolerating prose or code fences around it. */
-    private fun parseNutrients(text: String): Result<FoodNutrients> {
-        val jsonStart = text.indexOf("{")
-        val jsonEnd = text.lastIndexOf("}")
-        if (jsonStart == -1 || jsonEnd < jsonStart) {
-            return Result.failure(Exception("No response from Gemini"))
-        }
-        val json = JSONObject(text.substring(jsonStart, jsonEnd + 1))
-        return Result.success(FoodNutrients(
-            foodItem = json.optString("food_item", "Unknown Food"),
-            servingSize = json.optString("serving_size", "1 serving"),
-            calories = json.optDouble("calories", 0.0),
-            protein = json.optDouble("protein", 0.0),
-            carbs = json.optDouble("carbs", 0.0),
-            fat = json.optDouble("fat", 0.0),
-            fiber = json.optDouble("fiber", 0.0),
-            sugar = json.optDouble("sugar", 0.0),
-            saturatedFat = json.optDouble("saturated_fat", 0.0),
-            sodium = json.optDouble("sodium", 0.0),
-            explanation = parseExplanation(json),
-        ))
-    }
+    private fun parseNutrients(text: String): Result<FoodNutrients> = FoodPrompts.parseFoodNutrients(text)
 
     /**
      * Nutrients for a food described only in text, e.g. "c4 cereal killer". Most such entries
@@ -227,10 +194,10 @@ class GeminiManager(
     private suspend fun analyzeFoodText(description: String): Result<FoodNutrients> = withContext(Dispatchers.IO) {
         try {
             val text = try {
-                generateText(foodTextPrompt(description, canSearch = true), withSearch = true)
+                generateText(FoodPrompts.foodTextPrompt(description, canSearch = true), withSearch = true)
             } catch (e: GeminiHttpException) {
                 Log.w("GeminiManager", "Grounded lookup refused (HTTP ${e.status}), retrying without search: ${e.message}")
-                generateText(foodTextPrompt(description, canSearch = false), withSearch = false)
+                generateText(FoodPrompts.foodTextPrompt(description, canSearch = false), withSearch = false)
             }
             parseNutrients(text)
         } catch (e: CancellationException) {
@@ -241,30 +208,6 @@ class GeminiManager(
             val msg = e.localizedMessage ?: e.message
             Result.failure(Exception(if (msg.isNullOrBlank()) "No response from Gemini" else msg))
         }
-    }
-
-    private fun foodTextPrompt(description: String, canSearch: Boolean): String {
-        val lookup = if (canSearch) {
-            "search for its official nutrition facts (the brand's own site, its product label, or a reputable nutrition database) and copy the values exactly. Never estimate, round or \"correct\" a value you found. If sources differ, prefer the brand's own and the user's region."
-        } else {
-            "use its official published nutrition facts as you know them (the brand's label or website) rather than estimating from similar products."
-        }
-        val source = if (canSearch) "Values from C4's published nutrition facts for one 16 fl oz can." else "Values from C4's published nutrition facts for one 16 fl oz can, from memory (not looked up)."
-        return """
-            The user typed this to log something they ate or drank: "$description"
-
-            First work out exactly what it is. Entries are often terse, lowercase, misspelled or shorthand, and usually name a brand plus a product or flavour: "c4 cereal killer" means the Cereal Killer flavour of the C4 energy drink, "big mac" means the McDonald's burger. Read the words as a brand and product name before reading them literally.
-
-            If it is a packaged product or a restaurant/chain item, $lookup Use one serving as sold (one can, one bar, one menu item) unless the user gives a quantity or size (e.g. "2 cans", "large", "half"); then scale the published values to it.
-
-            Only estimate when the food is generic or homemade, or no published facts exist; then estimate from typical recipes and portions. If the published facts leave a nutrient out (often fiber, saturated fat or sodium), estimate just that one for the serving. Don't return 0 just because a value isn't published; use 0 only when the food genuinely contains none.
-
-            Reply with only one JSON object, no markdown and no other text, with these fields:
-            food_item: the full name, with brand and flavour, e.g. "C4 Energy Cereal Killer".
-            serving_size: the serving's weight in grams, e.g. "473g" (for drinks, 1 ml is about 1 g).
-            calories (kcal), protein, carbs, fat, fiber, sugar, saturated_fat (all grams), sodium (milligrams): plain numbers.
-            explanation: an array of brief plain-text sentences. If you used published facts, the first names the source and serving, e.g. "$source" Then add one point per value you estimated, naming the evidence and the resulting number. Never leave it empty.
-        """.trimIndent()
     }
 
     /**
@@ -321,16 +264,6 @@ class GeminiManager(
         return text
     }
 
-    /** Reads the explanation array, tolerating a plain string in case the model ignores the format. */
-    private fun parseExplanation(json: JSONObject): List<String> {
-        val points = json.optJSONArray("explanation")
-            ?.let { arr -> List(arr.length()) { arr.optString(it) } }
-            ?: json.optString("explanation").lines()
-        return points
-            .map { it.trim().trimStart('-', '•', '*').trim().replaceFirstChar { c -> c.titlecase() } }
-            .filter { it.isNotEmpty() }
-    }
-
     /**
      * Writes the short, kind day summary shown at the top of Insights. [dayReport] is the plain
      * text facts (goals, totals, food logs) built by the Insights screen; [language] is the
@@ -339,39 +272,12 @@ class GeminiManager(
      */
     suspend fun summarizeDay(dayReport: String, language: String, finishedDay: Boolean): Result<DaySummaryText> = withContext(Dispatchers.IO) {
         try {
-            val day = if (finishedDay) {
-                "yesterday, a finished day (nothing is logged today yet). Talk about it in the past tense, and make the suggestions for today"
-            } else "the user's day so far"
-            val next = if (finishedDay) "today" else "tomorrow"
-            val prompt = """
-                You are a warm, encouraging nutrition coach inside a food tracking app. Using only the facts below about $day, summarise it as JSON.
-
-                headline: one short sentence (under 15 words) capturing the day overall.
-                points: one sentence per goal they went over or fell short of, naming the logged foods that caused it and roughly how much each contributed. Skip goals that are fine. Empty if every goal is on track.
-                tomorrow: one or two concrete, gentle suggestions for doing better $next. If everything went well, one suggestion to keep it up.
-
-                Tone: kind, reassuring and never judgemental or alarming. One day doesn't define progress, so frame misses as easy to adjust, not as failures. Talk to the user directly ("you"). Never give medical advice or mention weight loss unless the facts do.
-
-                Plain text in every field: no markdown, no emoji. Give amounts as a number and unit, e.g. "300 kcal" or "12 g". Write in $language.
-
-                Facts:
-                $dayReport
-            """.trimIndent()
-            val text = summaryModel.generateContent(prompt).text
+            // Prompt and reply parsing live in FoodPrompts, shared with the other providers.
+            val text = summaryModel.generateContent(FoodPrompts.summaryPrompt(dayReport, language, finishedDay)).text
                 ?: return@withContext Result.failure(Exception("No response from Gemini"))
-            val json = JSONObject(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1))
-            fun list(name: String) = json.optJSONArray(name)
-                ?.let { arr -> List(arr.length()) { arr.optString(it).replace("**", "").trim() } }
-                ?.filter { it.isNotEmpty() }
-                .orEmpty()
-            val summary = DaySummaryText(
-                headline = json.optString("headline").replace("**", "").trim(),
-                points = list("points"),
-                tomorrow = list("tomorrow"),
-            )
-            if (summary.headline.isEmpty() && summary.points.isEmpty() && summary.tomorrow.isEmpty()) {
-                Result.failure(Exception("No response from Gemini"))
-            } else Result.success(summary)
+            val summary = FoodPrompts.parseDaySummary(text)
+                ?: return@withContext Result.failure(Exception("No response from Gemini"))
+            Result.success(summary)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

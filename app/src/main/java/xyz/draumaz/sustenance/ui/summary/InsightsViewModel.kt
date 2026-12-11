@@ -13,11 +13,14 @@ import xyz.draumaz.sustenance.data.SeriesPoint
 import xyz.draumaz.sustenance.data.SettingsRepository
 import xyz.draumaz.sustenance.data.WeeklyStat
 import xyz.draumaz.sustenance.data.formatValue
-import xyz.draumaz.sustenance.util.GeminiManager
+import xyz.draumaz.sustenance.util.AiAnalyzers
 import xyz.draumaz.sustenance.util.GeminiQuotaException
+import xyz.draumaz.sustenance.util.ProviderQuotaException
 import xyz.draumaz.sustenance.util.runCatchingCancellable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapConcat
 import kotlinx.coroutines.flow.first
 import java.util.Locale
 import java.time.LocalDate
@@ -151,10 +154,19 @@ class InsightsViewModel(
     /** Bumped by [retrySummary]; failures aren't cached, so this re-runs the same report. */
     private val summaryRetries = MutableStateFlow(0)
 
-    /** Key and model when AI features are on with a key set; null hides the summary. */
-    private val gemini = combine(settings.apiKeyEnabled, settings.apiKey, settings.geminiModel) { enabled, key, model ->
-        if (enabled && key.isNotBlank()) key.trim() to GeminiManager.modelName(model) else null
+    /** Provider, key and model when AI features are on with a key set; null hides the summary. */
+    private val aiConfig: Flow<AiConfig?> = settings.aiProvider.flatMapConcat { providerId ->
+        // The key and model flows belong to the selected provider, so they're re-collected
+        // whenever the user switches provider in Settings.
+        combine(settings.apiKeyEnabled, settings.apiKeyFor(providerId), settings.modelFor(providerId)) {
+                enabled, key, model ->
+            if (enabled && key.isNotBlank() && model.isNotBlank()) {
+                AiConfig(providerId, key.trim(), model.trim())
+            } else null
+        }
     }.distinctUntilChanged()
+
+    private data class AiConfig(val providerId: String, val key: String, val model: String)
 
     init {
         // The first value loads the screen; a later one is Net Carb mode toggled in Settings
@@ -163,7 +175,7 @@ class InsightsViewModel(
             settings.ketoMode.distinctUntilChanged().collect { refresh(showIndicator = false) }
         }
         viewModelScope.launch {
-            combine(state, todayLogs, yesterdayLogs, gemini, summaryRetries) { s, today, yesterday, g, _ ->
+            combine(state, todayLogs, yesterdayLogs, aiConfig, summaryRetries) { s, today, yesterday, g, _ ->
                 SummaryInput(s, today, yesterday, g)
             }.collectLatest(::updateSummary)
         }
@@ -173,12 +185,13 @@ class InsightsViewModel(
         val state: InsightsState,
         val todayLogs: List<NutritionRecord>,
         val yesterdayLogs: List<NutritionRecord>,
-        val gemini: Pair<String, String>?,
+        val aiConfig: AiConfig?,
     )
 
     private suspend fun updateSummary(input: SummaryInput) {
-        val (s, todayLogs, yesterdayLogs, g) = input
-        if (g == null) { _summary.value = DaySummaryState.Hidden; return }
+        val (s, todayLogs, yesterdayLogs, config) = input
+        val analyzer = config?.let { AiAnalyzers.forProvider(it.providerId, it.key, it.model) }
+        if (config == null || analyzer == null) { _summary.value = DaySummaryState.Hidden; return }
         // Show the spinner card before the stats arrive, so it's never inserted above cards that
         // are already on screen (LazyColumn keeps the old first item put, pushing the new card
         // off the top). If nothing turns out to be logged, it's removed below, which is harmless.
@@ -192,7 +205,7 @@ class InsightsViewModel(
         } else {
             buildDayReport(todayFacts(s.stats), todayLogs, deficitGoal > 0f, yesterday = false, netCarbs = s.netCarbs)
         } ?: run { _summary.value = DaySummaryState.Hidden; return }
-        val (key, model) = g
+        val model = config.model
         val language = manager.context.resources.configuration.locales[0].getDisplayLanguage(Locale.ENGLISH)
         DaySummaryCache.lookup(report, model, language, System.currentTimeMillis())?.let {
             _summary.value = DaySummaryState.Ready(it, yesterday)
@@ -203,7 +216,7 @@ class InsightsViewModel(
         // refresh costs one request, not two (collectLatest cancels this on the next emission).
         delay(SUMMARY_DEBOUNCE)
         val now = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm", Locale.US))
-        GeminiManager(key, model)
+        analyzer
             .summarizeDay(
                 if (yesterday) report.report else "Local time now: $now (the day may not be over).\n\n${report.report}",
                 language,
@@ -215,7 +228,11 @@ class InsightsViewModel(
             }
             .onFailure { error ->
                 _summary.value = DaySummaryState.Failed(
-                    if (error is GeminiQuotaException) R.string.gemini_quota_reached else R.string.insights_summary_failed
+                    when {
+                        error is GeminiQuotaException -> R.string.gemini_quota_reached
+                        error is ProviderQuotaException -> R.string.provider_quota_reached
+                        else -> R.string.insights_summary_failed
+                    }
                 )
             }
     }

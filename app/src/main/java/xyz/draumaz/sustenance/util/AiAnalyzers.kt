@@ -1,0 +1,420 @@
+package xyz.draumaz.sustenance.util
+
+import android.graphics.Bitmap
+import android.util.Base64
+import android.util.Log
+import androidx.core.graphics.scale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * What Sustenance needs from an AI provider: verify the configured model, analyse food photos
+ * (or a typed description) into [FoodNutrients], and write the Insights day summary. Gemini has
+ * the native-SDK implementation in [GeminiManager]; the other providers go through the
+ * chat-completions clients below. Like GeminiManager, these are constructed per analysis, never
+ * held as singletons.
+ */
+interface FoodAnalyzer {
+    suspend fun verifyModel(): Result<Unit>
+    suspend fun analyzeFoodImages(bitmaps: List<Bitmap>, additionalInfo: String? = null): Result<FoodNutrients>
+    suspend fun summarizeDay(dayReport: String, language: String, finishedDay: Boolean): Result<DaySummaryText>
+}
+
+/**
+ * The provider refused a request for quota or rate limits (HTTP 429). Kept apart from other
+ * failures so the UI can explain it instead of echoing the raw error, mirroring
+ * [GeminiQuotaException] for the Gemini provider.
+ */
+class ProviderQuotaException : Exception("AI provider quota or rate limit reached")
+
+object AiAnalyzers {
+
+    /**
+     * The analyzer for [providerId] with [apiKey] and the model as entered in Settings. Null when
+     * the provider is unknown or the inputs can't form a request, so callers can treat it as
+     * "not configured".
+     */
+    fun forProvider(providerId: String?, apiKey: String, model: String): FoodAnalyzer? {
+        val key = apiKey.trim()
+        val name = model.trim()
+        if (key.isEmpty() || name.isEmpty()) return null
+        return when (providerId) {
+            AiProviders.PROVIDER_GEMINI -> GeminiFoodAnalyzer(key, name)
+            AiProviders.PROVIDER_OPENROUTER ->
+                OpenAiCompatFoodAnalyzer(AiProviders.OPENROUTER, key, name)
+            AiProviders.PROVIDER_GOOGLE ->
+                OpenAiCompatFoodAnalyzer(AiProviders.GOOGLE, key, name)
+            AiProviders.PROVIDER_OPENAI ->
+                OpenAiCompatFoodAnalyzer(AiProviders.OPENAI, key, name)
+            AiProviders.PROVIDER_ANTHROPIC ->
+                AnthropicFoodAnalyzer(key, AiProviders.toProviderModelId(AiProviders.ANTHROPIC, name))
+            else -> null
+        }
+    }
+}
+
+/** Thin [FoodAnalyzer] over the existing native-SDK [GeminiManager]. */
+private class GeminiFoodAnalyzer(apiKey: String, model: String) : FoodAnalyzer {
+    private val manager = GeminiManager(apiKey, model)
+
+    override suspend fun verifyModel(): Result<Unit> = manager.verifyModel()
+
+    override suspend fun analyzeFoodImages(bitmaps: List<Bitmap>, additionalInfo: String?): Result<FoodNutrients> =
+        manager.analyzeFoodImages(bitmaps, additionalInfo)
+
+    override suspend fun summarizeDay(dayReport: String, language: String, finishedDay: Boolean): Result<DaySummaryText> =
+        manager.summarizeDay(dayReport, language, finishedDay)
+}
+
+/**
+ * One OpenAI-compatible chat/completions call: OpenRouter, OpenAI and Google AI Studio's
+ * OpenAI endpoint all speak this dialect, so a single client covers them (the provider only
+ * changes the base URL and the model ID translation). Photos ride as base64 data URLs and the
+ * nutrient/summary shape as a `json_schema` response format; models that reject structured
+ * output get one retry without it, and the tolerant parser digs the JSON out of the prose.
+ */
+private class OpenAiCompatFoodAnalyzer(
+    private val provider: AiProviders.Provider,
+    private val apiKey: String,
+    private val model: String,
+) : FoodAnalyzer {
+
+    override suspend fun verifyModel(): Result<Unit> = withContext(Dispatchers.IO) {
+        chat(
+            messages = JSONArray().put(JSONObject()
+                .put("role", "user")
+                .put("content", "ping")),
+            responseFormat = null,
+        ).fold(
+            onSuccess = { text -> if (text.isNotBlank()) Result.success(Unit) else Result.failure(Exception("Empty response")) },
+            onFailure = { Result.failure(it) },
+        )
+    }
+
+    override suspend fun analyzeFoodImages(bitmaps: List<Bitmap>, additionalInfo: String?): Result<FoodNutrients> =
+        withContext(Dispatchers.IO) {
+            // Batch mode can be submitted with typed text and no photos. With nothing to see,
+            // the image prompt leaves the model guessing, so look the food up instead. There is
+            // no search tool on these endpoints, so the no-search wording is the only one.
+            if (bitmaps.isEmpty() && !additionalInfo.isNullOrBlank()) {
+                return@withContext analyzeFoodText(additionalInfo.trim())
+            }
+            try {
+                val parts = JSONArray()
+                val scaledBitmaps = bitmaps.map { bitmap ->
+                    // Large enough to keep nutrition label text legible.
+                    val maxDim = 1024
+                    if ((bitmap.width > maxDim) || (bitmap.height > maxDim)) {
+                        val ratio = bitmap.width.toFloat() / bitmap.height.toFloat()
+                        val (w, h) = if (ratio > 1) maxDim to (maxDim / ratio).toInt() else (maxDim * ratio).toInt() to maxDim
+                        bitmap.scale(w, h, filter = true)
+                    } else bitmap
+                }
+                scaledBitmaps.forEach { scaled ->
+                    parts.put(JSONObject()
+                        .put("type", "image_url")
+                        .put("image_url", JSONObject().put("url", encodeDataUrl(scaled))))
+                }
+                // The scaled copies are ours; the originals belong to the camera pipeline.
+                scaledBitmaps.forEachIndexed { index, scaled ->
+                    if (scaled != bitmaps[index]) scaled.recycle()
+                }
+                parts.put(JSONObject().put("type", "text").put("text", FoodPrompts.imagePrompt(additionalInfo)))
+
+                val text = chatWithSchemaFallback(
+                    JSONArray().put(JSONObject().put("role", "user").put("content", parts)),
+                    FoodPrompts.NUTRIENT_RESPONSE_FORMAT,
+                ).getOrThrow()
+                FoodPrompts.parseFoodNutrients(text)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("AiAnalyzers", "Analysis failed", e)
+                analysisFailure(e)
+            }
+        }
+
+    private suspend fun analyzeFoodText(description: String): Result<FoodNutrients> = withContext(Dispatchers.IO) {
+        try {
+            val text = chatWithSchemaFallback(
+                JSONArray().put(JSONObject()
+                    .put("role", "user")
+                    .put("content", FoodPrompts.foodTextPrompt(description, canSearch = false))),
+                FoodPrompts.NUTRIENT_RESPONSE_FORMAT,
+            ).getOrThrow()
+            FoodPrompts.parseFoodNutrients(text)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("AiAnalyzers", "Text analysis failed", e)
+            analysisFailure(e)
+        }
+    }
+
+    override suspend fun summarizeDay(dayReport: String, language: String, finishedDay: Boolean): Result<DaySummaryText> =
+        withContext(Dispatchers.IO) {
+            try {
+                val text = chatWithSchemaFallback(
+                    JSONArray().put(JSONObject()
+                        .put("role", "user")
+                        .put("content", FoodPrompts.summaryPrompt(dayReport, language, finishedDay))),
+                    FoodPrompts.SUMMARY_RESPONSE_FORMAT,
+                ).getOrThrow()
+                val summary = FoodPrompts.parseDaySummary(text)
+                    ?: return@withContext Result.failure(Exception("No response from the model"))
+                Result.success(summary)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("AiAnalyzers", "Day summary failed", e)
+                Result.failure(e)
+            }
+        }
+
+    private fun analysisFailure(e: Exception): Result<FoodNutrients> {
+        if (e is ProviderQuotaException) return Result.failure(e)
+        val msg = e.localizedMessage
+        return Result.failure(Exception(if (msg.isNullOrBlank()) "No response from the model" else msg))
+    }
+
+    /** Sends with [responseFormat]; models that don't accept structured output get one plain retry. */
+    private suspend fun chatWithSchemaFallback(messages: JSONArray, responseFormat: String): Result<String> {
+        val withSchema = chat(messages, responseFormat)
+        if (withSchema.isSuccess) return withSchema
+        val error = withSchema.exceptionOrNull()
+        // Only retry when the refusal is about the schema itself; a bad key or model would fail
+        // the plain retry too, and doubling every failure would just slow the user down.
+        val msg = error?.localizedMessage.orEmpty()
+        return if (responseFormat != null && error !is ProviderQuotaException &&
+            msg.contains("response_format", ignoreCase = true)
+        ) {
+            chat(messages, null)
+        } else {
+            withSchema
+        }
+    }
+
+    /** One chat/completions POST; [responseFormat] is a raw json_schema response_format object. */
+    private suspend fun chat(messages: JSONArray, responseFormat: String?): Result<String> =
+        withContext(Dispatchers.IO) {
+            val body = JSONObject()
+                .put("model", model)
+                .put("messages", messages)
+            if (responseFormat != null) {
+                body.put("response_format", JSONObject(responseFormat))
+            }
+            val connection = URL("${AiProviders.normalizeUrl(provider.baseUrl)}/chat/completions")
+                .openConnection() as HttpURLConnection
+            try {
+                connection.requestMethod = "POST"
+                connection.connectTimeout = 15_000
+                // Vision requests with several photos can take a while on slow endpoints.
+                connection.readTimeout = 120_000
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.setRequestProperty("Authorization", "Bearer $apiKey")
+                connection.outputStream.use { it.write(body.toString().toByteArray()) }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (code !in 200..299) {
+                    if (code == 429) throw ProviderQuotaException()
+                    val error = try { JSONObject(responseText).optJSONObject("error") } catch (_: Exception) { null }
+                    val msg = error?.optString("message")?.takeIf { it.isNotBlank() } ?: "HTTP $code"
+                    throw Exception(msg)
+                }
+                val content = JSONObject(responseText)
+                    .optJSONArray("choices")?.optJSONObject(0)
+                    ?.optJSONObject("message")?.opt("content")
+                when (content) {
+                    is String -> Result.success(content)
+                    // Some endpoints return content as a list of parts even for plain text.
+                    is JSONArray -> Result.success(
+                        (0 until content.length()).mapNotNull { i ->
+                            (content.opt(i) as? JSONObject)?.optString("text")?.takeIf { it.isNotBlank() }
+                        }.joinToString("")
+                    )
+                    else -> Result.failure(Exception("No response from the model"))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            } finally {
+                connection.disconnect()
+            }
+        }
+
+    private fun encodeDataUrl(bitmap: Bitmap): String {
+        val stream = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 90, stream)
+        val encoded = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+        return "data:image/jpeg;base64,$encoded"
+    }
+}
+
+/**
+ * Anthropic's messages API, the one dialect here that isn't OpenAI-compatible. It has no
+ * JSON-schema mode, so the reply shape is demanded in the prompt ([FoodPrompts.ANTHROPIC_JSON_
+ * INSTRUCTION]) and parsed as tolerantly as Gemini's prose-wrapped answers.
+ */
+private class AnthropicFoodAnalyzer(
+    private val apiKey: String,
+    private val model: String,
+) : FoodAnalyzer {
+
+    override suspend fun verifyModel(): Result<Unit> = withContext(Dispatchers.IO) {
+        messages(
+            system = null,
+            blocks = JSONArray().put(JSONObject()
+                .put("type", "text")
+                .put("text", "ping")),
+            maxTokens = 64,
+        ).fold(
+            onSuccess = { text -> if (text.isNotBlank()) Result.success(Unit) else Result.failure(Exception("Empty response")) },
+            onFailure = { Result.failure(it) },
+        )
+    }
+
+    override suspend fun analyzeFoodImages(bitmaps: List<Bitmap>, additionalInfo: String?): Result<FoodNutrients> =
+        withContext(Dispatchers.IO) {
+            if (bitmaps.isEmpty() && !additionalInfo.isNullOrBlank()) {
+                return@withContext analyzeFoodText(additionalInfo.trim())
+            }
+            try {
+                val blocks = JSONArray()
+                val scaledBitmaps = bitmaps.map { bitmap ->
+                    val maxDim = 1024
+                    if ((bitmap.width > maxDim) || (bitmap.height > maxDim)) {
+                        val ratio = bitmap.width.toFloat() / bitmap.height.toFloat()
+                        val (w, h) = if (ratio > 1) maxDim to (maxDim / ratio).toInt() else (maxDim * ratio).toInt() to maxDim
+                        bitmap.scale(w, h, filter = true)
+                    } else bitmap
+                }
+                scaledBitmaps.forEach { scaled ->
+                    val stream = ByteArrayOutputStream()
+                    scaled.compress(Bitmap.CompressFormat.JPEG, 90, stream)
+                    blocks.put(JSONObject()
+                        .put("type", "image")
+                        .put("source", JSONObject()
+                            .put("type", "base64")
+                            .put("media_type", "image/jpeg")
+                            .put("data", Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP))))
+                }
+                scaledBitmaps.forEachIndexed { index, scaled ->
+                    if (scaled != bitmaps[index]) scaled.recycle()
+                }
+                blocks.put(JSONObject()
+                    .put("type", "text")
+                    .put("text", FoodPrompts.imagePrompt(additionalInfo) + FoodPrompts.ANTHROPIC_JSON_INSTRUCTION))
+
+                val text = messages(null, blocks, 4096).getOrThrow()
+                FoodPrompts.parseFoodNutrients(text)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("AiAnalyzers", "Anthropic analysis failed", e)
+                if (e is ProviderQuotaException) Result.failure(e)
+                else Result.failure(Exception(e.localizedMessage?.takeIf { it.isNotBlank() } ?: "No response from the model"))
+            }
+        }
+
+    private suspend fun analyzeFoodText(description: String): Result<FoodNutrients> = withContext(Dispatchers.IO) {
+        try {
+            val text = messages(
+                system = null,
+                blocks = JSONArray().put(JSONObject()
+                    .put("type", "text")
+                    .put("text", FoodPrompts.foodTextPrompt(description, canSearch = false) + FoodPrompts.ANTHROPIC_JSON_INSTRUCTION)),
+                maxTokens = 4096,
+            ).getOrThrow()
+            FoodPrompts.parseFoodNutrients(text)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("AiAnalyzers", "Anthropic text analysis failed", e)
+            if (e is ProviderQuotaException) Result.failure(e)
+            else Result.failure(Exception(e.localizedMessage?.takeIf { it.isNotBlank() } ?: "No response from the model"))
+        }
+    }
+
+    override suspend fun summarizeDay(dayReport: String, language: String, finishedDay: Boolean): Result<DaySummaryText> =
+        withContext(Dispatchers.IO) {
+            try {
+                val text = messages(
+                    system = "You are a warm, encouraging nutrition coach inside a food tracking app. Reply with only one JSON object and nothing else, no markdown fences: {\"headline\": str, \"points\": [str], \"tomorrow\": [str]}.",
+                    blocks = JSONArray().put(JSONObject()
+                        .put("type", "text")
+                        .put("text", FoodPrompts.summaryPrompt(dayReport, language, finishedDay))),
+                    maxTokens = 2048,
+                ).getOrThrow()
+                val summary = FoodPrompts.parseDaySummary(text)
+                    ?: return@withContext Result.failure(Exception("No response from the model"))
+                Result.success(summary)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("AiAnalyzers", "Anthropic day summary failed", e)
+                if (e is ProviderQuotaException) Result.failure(e)
+                else Result.failure(e)
+            }
+        }
+
+    /** One messages POST; returns the concatenated text blocks of the reply. */
+    private suspend fun messages(system: String?, blocks: JSONArray, maxTokens: Int): Result<String> =
+        withContext(Dispatchers.IO) {
+            val body = JSONObject()
+                .put("model", model)
+                .put("max_tokens", maxTokens)
+                .put("messages", JSONArray().put(JSONObject()
+                    .put("role", "user")
+                    .put("content", blocks)))
+            if (system != null) body.put("system", system)
+
+            val connection = URL("${AnthropicBaseUrl}/messages").openConnection() as HttpURLConnection
+            try {
+                connection.requestMethod = "POST"
+                connection.connectTimeout = 15_000
+                connection.readTimeout = 120_000
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.setRequestProperty("x-api-key", apiKey)
+                connection.setRequestProperty("anthropic-version", "2023-06-01")
+                connection.outputStream.use { it.write(body.toString().toByteArray()) }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (code !in 200..299) {
+                    if (code == 429) throw ProviderQuotaException()
+                    val error = try { JSONObject(responseText).optJSONObject("error") } catch (_: Exception) { null }
+                    val msg = error?.optString("message")?.takeIf { it.isNotBlank() } ?: "HTTP $code"
+                    throw Exception(msg)
+                }
+                val content = JSONObject(responseText).optJSONArray("content")
+                val text = content?.let { arr ->
+                    (0 until arr.length()).mapNotNull { i ->
+                        val block = arr.optJSONObject(i)
+                        if (block?.optString("type") == "text") block.optString("text") else null
+                    }.joinToString("")
+                }.orEmpty()
+                if (text.isBlank()) Result.failure(Exception("No response from the model"))
+                else Result.success(text)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            } finally {
+                connection.disconnect()
+            }
+        }
+
+    private companion object {
+        const val AnthropicBaseUrl = "https://api.anthropic.com/v1"
+    }
+}

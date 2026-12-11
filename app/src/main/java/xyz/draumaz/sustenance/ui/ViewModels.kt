@@ -14,6 +14,7 @@ import xyz.draumaz.sustenance.data.MetricSummary
 import xyz.draumaz.sustenance.data.SettingsRepository
 import xyz.draumaz.sustenance.data.VerificationStatus
 import xyz.draumaz.sustenance.notifications.FastingNotificationScheduler
+import xyz.draumaz.sustenance.util.AiProviders
 import xyz.draumaz.sustenance.util.GeminiManager
 import xyz.draumaz.sustenance.widget.WidgetUpdateWorker
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -287,6 +289,41 @@ class SettingsViewModel(
     val apiKeyVerificationStatus = repository.apiKeyVerificationStatus.stateIn(viewModelScope, SharingStarted.Eagerly, VerificationStatus.IDLE)
     val geminiModel = repository.geminiModel.stateIn(viewModelScope, SharingStarted.Eagerly, GeminiManager.DEFAULT_MODEL)
     val geminiModelVerificationStatus = repository.geminiModelVerificationStatus.stateIn(viewModelScope, SharingStarted.Eagerly, VerificationStatus.IDLE)
+
+    // Provider-aware AI settings. The per-provider flows are passed through as cold Flows because
+    // the screen re-collects them whenever the chosen provider changes; only the provider itself
+    // is held eagerly, since every card depends on it.
+    val aiProvider = repository.aiProvider.stateIn(viewModelScope, SharingStarted.Eagerly, AiProviders.PROVIDER_GEMINI)
+
+    fun apiKeyFor(providerId: String): Flow<String> = repository.apiKeyFor(providerId)
+
+    fun modelFor(providerId: String): Flow<String> = repository.modelFor(providerId)
+
+    fun apiKeyVerificationStatusFor(providerId: String): Flow<VerificationStatus> =
+        repository.apiKeyVerificationStatusFor(providerId)
+
+    fun modelVerificationStatusFor(providerId: String): Flow<VerificationStatus> =
+        repository.modelVerificationStatusFor(providerId)
+
+    fun setAiProvider(providerId: String) {
+        viewModelScope.launch { repository.setAiProvider(providerId) }
+    }
+
+    fun setApiKeyFor(providerId: String, key: String) {
+        viewModelScope.launch { repository.setApiKeyFor(providerId, key) }
+    }
+
+    fun setModelFor(providerId: String, model: String) {
+        viewModelScope.launch { repository.setModelFor(providerId, model) }
+    }
+
+    fun setApiKeyVerificationStatusFor(providerId: String, status: VerificationStatus) {
+        viewModelScope.launch { repository.setApiKeyVerificationStatusFor(providerId, status) }
+    }
+
+    fun setModelVerificationStatusFor(providerId: String, status: VerificationStatus) {
+        viewModelScope.launch { repository.setModelVerificationStatusFor(providerId, status) }
+    }
 
     fun setDynamicColor(enabled: Boolean) {
         viewModelScope.launch { repository.setDynamicColor(enabled) }

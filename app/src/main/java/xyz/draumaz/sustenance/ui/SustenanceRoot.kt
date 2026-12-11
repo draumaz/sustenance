@@ -132,8 +132,10 @@ import xyz.draumaz.sustenance.ui.summary.InsightsScreen
 import xyz.draumaz.sustenance.ui.components.FoodReviewDialog
 import xyz.draumaz.sustenance.ui.history.HistoryScreen
 import xyz.draumaz.sustenance.util.FoodNutrients
+import xyz.draumaz.sustenance.util.AiAnalyzers
+import xyz.draumaz.sustenance.util.AiProviders
 import xyz.draumaz.sustenance.util.GeminiQuotaException
-import xyz.draumaz.sustenance.util.GeminiManager
+import xyz.draumaz.sustenance.util.ProviderQuotaException
 import xyz.draumaz.sustenance.widget.WidgetUpdateWorker
 
 private const val HEALTH_CONNECT_PACKAGE = "com.google.android.apps.healthdata"
@@ -528,17 +530,20 @@ private fun MainNav(
     }
 
     val apiKeyEnabled by settingsRepo.apiKeyEnabled.collectAsStateWithLifecycle(initialValue = false)
-    val apiKey by settingsRepo.apiKey.collectAsStateWithLifecycle(initialValue = "")
-    val geminiModel by settingsRepo.geminiModel.collectAsStateWithLifecycle(initialValue = GeminiManager.DEFAULT_MODEL)
+    // Key and model belong to whichever provider is selected; both flows are re-collected when
+    // the provider changes, so a Gemini install keeps its key while others stay empty.
+    val aiProviderId by settingsRepo.aiProvider.collectAsStateWithLifecycle(initialValue = AiProviders.PROVIDER_GEMINI)
+    val apiKey by settingsRepo.apiKeyFor(aiProviderId).collectAsStateWithLifecycle(initialValue = "")
+    val aiModel by settingsRepo.modelFor(aiProviderId).collectAsStateWithLifecycle(initialValue = "")
     val hasApiKey = apiKeyEnabled && apiKey.isNotEmpty() && !strictFastingActive
 
     /**
-     * Sends [photos] (plus any typed context) to Gemini. On success the camera closes and the review
-     * dialog opens; on failure the camera stays open so the user can retry.
+     * Sends [photos] (plus any typed context) to the configured provider. On success the camera
+     * closes and the review dialog opens; on failure the camera stays open so the user can retry.
      */
     suspend fun analyzePhotos(photos: List<Bitmap>) {
-        val key = apiKey.trim()
-        if (key.isBlank()) {
+        val analyzer = AiAnalyzers.forProvider(aiProviderId, apiKey.trim(), aiModel.trim())
+        if (analyzer == null) {
             Toast.makeText(currentContext, R.string.api_key_missing, Toast.LENGTH_SHORT).show()
             isAnalyzing = false
             isCapturing = false
@@ -546,8 +551,7 @@ private fun MainNav(
             return
         }
         isAnalyzing = true
-        val result = GeminiManager(key, GeminiManager.modelName(geminiModel))
-            .analyzeFoodImages(photos, batchInfoText)
+        val result = analyzer.analyzeFoodImages(photos, batchInfoText)
         isAnalyzing = false
         isCapturing = false
         analysisJob = null
@@ -558,12 +562,15 @@ private fun MainNav(
             }
             .onFailure { error ->
                 val message = error.localizedMessage.orEmpty()
-                val toastMsg = if (error is GeminiQuotaException) {
-                    appContext.getString(R.string.gemini_quota_reached)
-                } else if (message.isBlank() || message.contains("No response", ignoreCase = true)) {
-                    appContext.getString(R.string.no_response_from_gemini)
-                } else {
-                    appContext.getString(R.string.analysis_failed, message)
+                val toastMsg = when {
+                    error is GeminiQuotaException -> appContext.getString(R.string.gemini_quota_reached)
+                    error is ProviderQuotaException -> appContext.getString(R.string.provider_quota_reached)
+                    message.isBlank() || message.contains("No response", ignoreCase = true) ->
+                        appContext.getString(
+                            if (aiProviderId == AiProviders.PROVIDER_GEMINI) R.string.no_response_from_gemini
+                            else R.string.ai_no_response,
+                        )
+                    else -> appContext.getString(R.string.analysis_failed, message)
                 }
                 Toast.makeText(currentContext, toastMsg, Toast.LENGTH_LONG).show()
             }
