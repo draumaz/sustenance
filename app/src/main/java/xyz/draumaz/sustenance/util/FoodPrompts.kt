@@ -75,12 +75,14 @@ internal object FoodPrompts {
     }
 
     /**
-     * The nutrient reply's object schema, sent verbatim as Gemini's REST responseSchema and
-     * wrapped for OpenAI's structured-output mode. Every field is required and non-null, so the
-     * model can't skip the explanation or leave unlisted nutrients out.
+     * The nutrient reply's object schema, sent verbatim as Gemini's REST responseSchema. No
+     * "additionalProperties": Gemini's Schema proto types that field as a nested Schema, not a
+     * boolean, and a boolean there is a flat "Invalid JSON payload received" 400; OpenAI's
+     * strict mode wants it, so the wrapper below adds it back. Every field is required and
+     * non-null, so the model can't skip the explanation or leave unlisted nutrients out.
      */
     val NUTRIENT_SCHEMA: String = """
-        {"type":"object","additionalProperties":false,
+        {"type":"object",
         "properties":{
           "food_item":{"type":"string","description":"Name of the food"},
           "serving_size":{"type":"string","description":"Serving weight in grams, e.g. '150g'"},
@@ -97,14 +99,22 @@ internal object FoodPrompts {
         "required":["food_item","serving_size","calories","protein","carbs","fat","fiber","sugar","saturated_fat","sodium","explanation"]}
     """.trimIndent()
 
-    /** OpenAI-style structured-output wrapper around [NUTRIENT_SCHEMA]. */
-    val NUTRIENT_RESPONSE_FORMAT: String =
-        """{"type":"json_schema","json_schema":{"name":"food_nutrients","strict":true,"schema":$NUTRIENT_SCHEMA}}"""
+    /**
+     * Wraps a Gemini-compatible object schema for OpenAI's structured-output mode, adding the
+     * boolean "additionalProperties": false that strict mode requires.
+     */
+    private fun openAiSchema(name: String, schema: String): String =
+        """{"type":"json_schema","json_schema":{"name":"$name","strict":true,"schema":${
+            schema.replaceFirst("\"type\":\"object\",", "\"type\":\"object\",\"additionalProperties\":false,")
+        }}}"""
             .trimIndent()
+
+    /** OpenAI-style structured-output wrapper around [NUTRIENT_SCHEMA]. */
+    val NUTRIENT_RESPONSE_FORMAT: String = openAiSchema("food_nutrients", NUTRIENT_SCHEMA)
 
     /** The day summary's object schema; see [NUTRIENT_SCHEMA] for the two wrappers. */
     val SUMMARY_SCHEMA: String = """
-        {"type":"object","additionalProperties":false,
+        {"type":"object",
         "properties":{
           "headline":{"type":"string","description":"One short, warm sentence summing up the day"},
           "points":{"type":"array","items":{"type":"string"},"description":"One per goal that is over or short, naming the foods that caused it"},
@@ -114,9 +124,7 @@ internal object FoodPrompts {
     """.trimIndent()
 
     /** OpenAI-style structured-output wrapper around [SUMMARY_SCHEMA]. */
-    val SUMMARY_RESPONSE_FORMAT: String =
-        """{"type":"json_schema","json_schema":{"name":"day_summary","strict":true,"schema":$SUMMARY_SCHEMA}}"""
-            .trimIndent()
+    val SUMMARY_RESPONSE_FORMAT: String = openAiSchema("day_summary", SUMMARY_SCHEMA)
 
     /**
      * Anthropic has no JSON-schema mode, so the reply shape is demanded in the prompt instead and
