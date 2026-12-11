@@ -105,6 +105,8 @@ fun FoodReviewDialog(
     currentTotals: Map<Metric, Float> = emptyMap(),
     goals: Map<Metric, Float> = emptyMap(),
     netCarbs: Boolean = false,
+    /** Who produced [nutrients.explanation] — provider brand or model ID, for the guess header. */
+    estimateAuthor: String,
 ) {
     val view = LocalView.current
     var foodItem by remember { mutableStateOf(nutrients.foodItem) }
@@ -479,7 +481,7 @@ fun FoodReviewDialog(
                                         )
                                         Spacer(Modifier.width(8.dp))
                                         Text(
-                                            stringResource(R.string.estimate_explanation),
+                                            stringResource(R.string.estimate_explanation, estimateAuthor),
                                             style = MaterialTheme.typography.titleSmall,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
@@ -558,14 +560,14 @@ fun FoodReviewDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     logButton(Modifier.weight(1f))
-                    // Only items fresh from Gemini carry an explanation (not re-logs from history).
+                    // Only fresh analysis carries an explanation (not re-logs from history).
                     if (nutrients.explanation.isNotEmpty()) {
                         FilledTonalIconButton(
                             onClick = { showExplanation = true },
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.size(ButtonDefaults.MinHeight)
                         ) {
-                            Icon(Icons.AutoMirrored.Rounded.HelpOutline, stringResource(R.string.estimate_explanation))
+                            Icon(Icons.AutoMirrored.Rounded.HelpOutline, stringResource(R.string.estimate_explanation, estimateAuthor))
                         }
                     }
                 }
@@ -626,7 +628,7 @@ fun FoodReviewDialog(
         AlertDialog(
             onDismissRequest = { showExplanation = false },
             icon = { Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = null) },
-            title = { Text(stringResource(R.string.estimate_explanation)) },
+            title = { Text(stringResource(R.string.estimate_explanation, estimateAuthor)) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -1048,6 +1050,7 @@ private fun Modifier.repeatingClickable(
 private fun FoodReviewDialogPreview() {
     MaterialTheme {
         FoodReviewDialog(
+            estimateAuthor = "Gemini",
             nutrients = FoodNutrients(
                 foodItem = "Apple",
                 servingSize = "100g",

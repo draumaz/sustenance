@@ -270,7 +270,7 @@
     <string name="are_you_sure">Over your limit</string>
     <string name="judgement_negative_warning">Logging this will put you over one of your daily limits.</string>
     <string name="log_anyway">Log anyway</string>
-    <string name="estimate_explanation">What Gemini guessed</string>
+    <string name="estimate_explanation">What %1$s guessed</string>
     <string name="close">Close</string>
     <string name="onboarding_title">Welcome to Sustenance</string>
     <string name="onboarding_subtitle">A clean, private view of the nutrition data in Health Connect.</string>

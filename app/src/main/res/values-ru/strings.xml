@@ -272,7 +272,7 @@
     <string name="are_you_sure">Лимит будет превышен</string>
     <string name="judgement_negative_warning">Если записать этот продукт, вы превысите один из дневных лимитов.</string>
     <string name="log_anyway">Все равно записать</string>
-    <string name="estimate_explanation">Что Gemini оценил на глаз</string>
+    <string name="estimate_explanation">Что %1$s оценил на глаз</string>
     <string name="close">Закрыть</string>
     <string name="onboarding_title">Добро пожаловать в Sustenance</string>
     <string name="onboarding_subtitle">Понятный и приватный обзор данных о питании из Health Connect.</string>
