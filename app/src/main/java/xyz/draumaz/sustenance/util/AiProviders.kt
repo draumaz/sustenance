@@ -99,6 +99,23 @@ object AiProviders {
 
     private fun isSingleDigit(segment: String): Boolean = segment.length == 1 && segment[0].isDigit()
 
+    /**
+     * A model ID as it should be shown to the user: no "models/" prefix (Gemini's
+     * modelVersion carries one) and no OpenRouter routing variants — ":free" describes an
+     * endpoint, not the model that did the work.
+     */
+    fun displayModelName(model: String?): String {
+        var name = model.orEmpty().trim()
+        if (name.startsWith("models/")) name = name.removePrefix("models/")
+        for (routingVariant in ROUTING_VARIANTS) {
+            if (name.endsWith(routingVariant)) {
+                name = name.substring(0, name.length - routingVariant.length)
+                break
+            }
+        }
+        return name
+    }
+
     fun normalizeUrl(url: String?): String {
         var normalized = url.orEmpty().trim()
         while (normalized.endsWith("/") && normalized.length > 1) {

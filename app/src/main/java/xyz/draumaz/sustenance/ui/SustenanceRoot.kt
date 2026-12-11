@@ -1145,9 +1145,11 @@ private fun MainNav(
             pendingNutrients?.let { nutrients ->
                 FoodReviewDialog(
                     nutrients = nutrients,
-                    // The guess header names whoever did the guessing: the Gemini provider is
-                    // its own brand; every other provider runs under a model ID.
-                    estimateAuthor = if (aiProviderId == AiProviders.PROVIDER_GEMINI) "Gemini" else aiModel.trim(),
+                    // The guess header names whoever did the guessing: the model the provider
+                    // actually served (which may differ from the alias/variant chosen in
+                    // Settings), falling back to the configured provider/model.
+                    estimateAuthor = nutrients.servedModel?.takeIf { it.isNotBlank() }
+                        ?: if (aiProviderId == AiProviders.PROVIDER_GEMINI) "Gemini" else aiModel.trim(),
                     onDismiss = { pendingNutrients = null },
                     judgementalMode = judgementalMode,
                     gramIncrementEnabled = gramIncrementEnabled,

@@ -90,7 +90,7 @@ private class OpenAiCompatFoodAnalyzer(
                 .put("content", "ping")),
             responseFormat = null,
         ).fold(
-            onSuccess = { text -> if (text.isNotBlank()) Result.success(Unit) else Result.failure(Exception("Empty response")) },
+            onSuccess = { (text, _) -> if (text.isNotBlank()) Result.success(Unit) else Result.failure(Exception("Empty response")) },
             onFailure = { Result.failure(it) },
         )
     }
@@ -125,11 +125,11 @@ private class OpenAiCompatFoodAnalyzer(
                 }
                 parts.put(JSONObject().put("type", "text").put("text", FoodPrompts.imagePrompt(additionalInfo)))
 
-                val text = chatWithSchemaFallback(
+                val (text, served) = chatWithSchemaFallback(
                     JSONArray().put(JSONObject().put("role", "user").put("content", parts)),
                     FoodPrompts.NUTRIENT_RESPONSE_FORMAT,
                 ).getOrThrow()
-                FoodPrompts.parseFoodNutrients(text)
+                FoodPrompts.parseFoodNutrients(text).map { it.copy(servedModel = served.toDisplayModel()) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -140,13 +140,13 @@ private class OpenAiCompatFoodAnalyzer(
 
     private suspend fun analyzeFoodText(description: String): Result<FoodNutrients> = withContext(Dispatchers.IO) {
         try {
-            val text = chatWithSchemaFallback(
+            val (text, served) = chatWithSchemaFallback(
                 JSONArray().put(JSONObject()
                     .put("role", "user")
                     .put("content", FoodPrompts.foodTextPrompt(description, canSearch = false))),
                 FoodPrompts.NUTRIENT_RESPONSE_FORMAT,
             ).getOrThrow()
-            FoodPrompts.parseFoodNutrients(text)
+            FoodPrompts.parseFoodNutrients(text).map { it.copy(servedModel = served.toDisplayModel()) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -158,7 +158,7 @@ private class OpenAiCompatFoodAnalyzer(
     override suspend fun summarizeDay(dayReport: String, language: String, finishedDay: Boolean): Result<DaySummaryText> =
         withContext(Dispatchers.IO) {
             try {
-                val text = chatWithSchemaFallback(
+                val (text, _) = chatWithSchemaFallback(
                     JSONArray().put(JSONObject()
                         .put("role", "user")
                         .put("content", FoodPrompts.summaryPrompt(dayReport, language, finishedDay))),
@@ -182,7 +182,7 @@ private class OpenAiCompatFoodAnalyzer(
     }
 
     /** Sends with [responseFormat]; models that don't accept structured output get one plain retry. */
-    private suspend fun chatWithSchemaFallback(messages: JSONArray, responseFormat: String): Result<String> {
+    private suspend fun chatWithSchemaFallback(messages: JSONArray, responseFormat: String): Result<Pair<String, String?>> {
         val withSchema = chat(messages, responseFormat)
         if (withSchema.isSuccess) return withSchema
         val error = withSchema.exceptionOrNull()
@@ -199,7 +199,8 @@ private class OpenAiCompatFoodAnalyzer(
     }
 
     /** One chat/completions POST; [responseFormat] is a raw json_schema response_format object. */
-    private suspend fun chat(messages: JSONArray, responseFormat: String?): Result<String> =
+    /** One chat/completions POST; returns the reply text and the model that served it. */
+    private suspend fun chat(messages: JSONArray, responseFormat: String?): Result<Pair<String, String?>> =
         withContext(Dispatchers.IO) {
             val body = JSONObject()
                 .put("model", model)
@@ -227,16 +228,17 @@ private class OpenAiCompatFoodAnalyzer(
                     val msg = error?.optString("message")?.takeIf { it.isNotBlank() } ?: "HTTP $code"
                     throw Exception(msg)
                 }
-                val content = JSONObject(responseText)
-                    .optJSONArray("choices")?.optJSONObject(0)
+                val root = JSONObject(responseText)
+                val served = root.optString("model").takeIf { it.isNotBlank() }
+                val content = root.optJSONArray("choices")?.optJSONObject(0)
                     ?.optJSONObject("message")?.opt("content")
                 when (content) {
-                    is String -> Result.success(content)
+                    is String -> Result.success(content to served)
                     // Some endpoints return content as a list of parts even for plain text.
                     is JSONArray -> Result.success(
                         (0 until content.length()).mapNotNull { i ->
                             (content.opt(i) as? JSONObject)?.optString("text")?.takeIf { it.isNotBlank() }
-                        }.joinToString("")
+                        }.joinToString("") to served
                     )
                     else -> Result.failure(Exception("No response from the model"))
                 }
@@ -275,7 +277,7 @@ private class AnthropicFoodAnalyzer(
                 .put("text", "ping")),
             maxTokens = 64,
         ).fold(
-            onSuccess = { text -> if (text.isNotBlank()) Result.success(Unit) else Result.failure(Exception("Empty response")) },
+            onSuccess = { (text, _) -> if (text.isNotBlank()) Result.success(Unit) else Result.failure(Exception("Empty response")) },
             onFailure = { Result.failure(it) },
         )
     }
@@ -312,8 +314,8 @@ private class AnthropicFoodAnalyzer(
                     .put("type", "text")
                     .put("text", FoodPrompts.imagePrompt(additionalInfo) + FoodPrompts.ANTHROPIC_JSON_INSTRUCTION))
 
-                val text = messages(null, blocks, 4096).getOrThrow()
-                FoodPrompts.parseFoodNutrients(text)
+                val (text, served) = messages(null, blocks, 4096).getOrThrow()
+                FoodPrompts.parseFoodNutrients(text).map { it.copy(servedModel = served.toDisplayModel()) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -325,14 +327,14 @@ private class AnthropicFoodAnalyzer(
 
     private suspend fun analyzeFoodText(description: String): Result<FoodNutrients> = withContext(Dispatchers.IO) {
         try {
-            val text = messages(
+            val (text, served) = messages(
                 system = null,
                 blocks = JSONArray().put(JSONObject()
                     .put("type", "text")
                     .put("text", FoodPrompts.foodTextPrompt(description, canSearch = false) + FoodPrompts.ANTHROPIC_JSON_INSTRUCTION)),
                 maxTokens = 4096,
             ).getOrThrow()
-            FoodPrompts.parseFoodNutrients(text)
+            FoodPrompts.parseFoodNutrients(text).map { it.copy(servedModel = served.toDisplayModel()) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -345,8 +347,8 @@ private class AnthropicFoodAnalyzer(
     override suspend fun summarizeDay(dayReport: String, language: String, finishedDay: Boolean): Result<DaySummaryText> =
         withContext(Dispatchers.IO) {
             try {
-                val text = messages(
-                    system = "You are a warm, encouraging nutrition coach inside a food tracking app. Reply with only one JSON object and nothing else, no markdown fences: {\"headline\": str, \"points\": [str], \"tomorrow\": [str]}.",
+                val (text, _) = messages(
+                    system = "You are a warm, encouraging nutrition coach inside a food tracking app. Reply with only one JSON object and nothing else, no markdown fences: {\"headline\": str, \"points\": [str], \"tomorrow\": [str]}." ,
                     blocks = JSONArray().put(JSONObject()
                         .put("type", "text")
                         .put("text", FoodPrompts.summaryPrompt(dayReport, language, finishedDay))),
@@ -364,8 +366,8 @@ private class AnthropicFoodAnalyzer(
             }
         }
 
-    /** One messages POST; returns the concatenated text blocks of the reply. */
-    private suspend fun messages(system: String?, blocks: JSONArray, maxTokens: Int): Result<String> =
+    /** One messages POST; returns the reply text and the model that served it. */
+    private suspend fun messages(system: String?, blocks: JSONArray, maxTokens: Int): Result<Pair<String, String?>> =
         withContext(Dispatchers.IO) {
             val body = JSONObject()
                 .put("model", model)
@@ -394,7 +396,9 @@ private class AnthropicFoodAnalyzer(
                     val msg = error?.optString("message")?.takeIf { it.isNotBlank() } ?: "HTTP $code"
                     throw Exception(msg)
                 }
-                val content = JSONObject(responseText).optJSONArray("content")
+                val root = JSONObject(responseText)
+                val served = root.optString("model").takeIf { it.isNotBlank() }
+                val content = root.optJSONArray("content")
                 val text = content?.let { arr ->
                     (0 until arr.length()).mapNotNull { i ->
                         val block = arr.optJSONObject(i)
@@ -402,7 +406,7 @@ private class AnthropicFoodAnalyzer(
                     }.joinToString("")
                 }.orEmpty()
                 if (text.isBlank()) Result.failure(Exception("No response from the model"))
-                else Result.success(text)
+                else Result.success(text to served)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

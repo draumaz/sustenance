@@ -26,6 +26,12 @@ data class FoodNutrients(
     val sodium: Double,
     /** Gemini's notes on the values it had to guess; empty when the item didn't come from Gemini. */
     val explanation: List<String> = emptyList(),
+    /**
+     * The model that actually served the request, as the provider reported it (Gemini's
+     * modelVersion, the chat dialects' model field). Null when the transport didn't say; the
+     * review dialog falls back to the configured provider/model then.
+     */
+    val servedModel: String? = null,
 )
 
 /**
@@ -64,7 +70,7 @@ class GeminiManager(
 
     suspend fun verifyModel(): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            val response = generateText("ping", withSearch = false)
+            val (response, _) = generateText("ping", withSearch = false)
             if (response.isNotBlank()) {
                 Result.success(Unit)
             } else {
@@ -113,7 +119,7 @@ class GeminiManager(
             }
             parts.put(JSONObject().put("text", FoodPrompts.imagePrompt(additionalInfo)))
 
-            val text = generate(
+            val (text, served) = generate(
                 JSONObject()
                     .put("contents", JSONArray().put(JSONObject()
                         .put("role", "user")
@@ -124,7 +130,7 @@ class GeminiManager(
                     .put("safetySettings", safetySettings),
             )
 
-            parseNutrients(text)
+            parseNutrients(text).map { it.copy(servedModel = served.toDisplayModel()) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -152,13 +158,13 @@ class GeminiManager(
      */
     private suspend fun analyzeFoodText(description: String): Result<FoodNutrients> = withContext(Dispatchers.IO) {
         try {
-            val text = try {
+            val (text, served) = try {
                 generateText(FoodPrompts.foodTextPrompt(description, canSearch = true), withSearch = true)
             } catch (e: GeminiHttpException) {
                 Log.w("GeminiManager", "Grounded lookup refused (HTTP ${e.status}), retrying without search: ${e.message}")
                 generateText(FoodPrompts.foodTextPrompt(description, canSearch = false), withSearch = false)
             }
-            parseNutrients(text)
+            parseNutrients(text).map { it.copy(servedModel = served.toDisplayModel()) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -174,7 +180,7 @@ class GeminiManager(
      * Search tool for grounded lookups. Throws [GeminiHttpException] when the API refuses the
      * request, carrying Google's status string and message.
      */
-    private fun generateText(prompt: String, withSearch: Boolean): String {
+    private fun generateText(prompt: String, withSearch: Boolean): Pair<String, String?> {
         val body = JSONObject()
             .put("contents", JSONArray().put(JSONObject()
                 .put("role", "user")
@@ -184,8 +190,8 @@ class GeminiManager(
         return generate(body)
     }
 
-    /** POSTs [body] to generateContent and returns the concatenated reply text. */
-    private fun generate(body: JSONObject): String {
+    /** POSTs [body] to generateContent; returns the reply text and the model that served it. */
+    private fun generate(body: JSONObject): Pair<String, String?> {
         val connection = URL("$API_BASE/models/$modelName:generateContent").openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "POST"
@@ -207,7 +213,8 @@ class GeminiManager(
             }
 
             // Answers can come back split across several text parts.
-            val candidate = JSONObject(responseText).optJSONArray("candidates")?.optJSONObject(0)
+            val root = JSONObject(responseText)
+            val candidate = root.optJSONArray("candidates")?.optJSONObject(0)
             val parts = candidate?.optJSONObject("content")?.optJSONArray("parts")
             val text = parts?.let { arr ->
                 (0 until arr.length()).joinToString("") { arr.optJSONObject(it)?.optString("text").orEmpty() }
@@ -216,7 +223,7 @@ class GeminiManager(
                 val reason = candidate?.optString("finishReason").orEmpty()
                 throw Exception(if (reason.isNotBlank() && reason != "STOP") "Gemini error ($reason)" else "No response from Gemini")
             }
-            return text
+            return text to root.optString("modelVersion").takeIf { it.isNotBlank() }
         } finally {
             connection.disconnect()
         }
@@ -231,7 +238,7 @@ class GeminiManager(
     suspend fun summarizeDay(dayReport: String, language: String, finishedDay: Boolean): Result<DaySummaryText> = withContext(Dispatchers.IO) {
         try {
             // Prompt and reply parsing live in FoodPrompts, shared with the other providers.
-            val text = generate(
+            val (text, _) = generate(
                 JSONObject()
                     .put("contents", JSONArray().put(JSONObject()
                         .put("role", "user")
@@ -255,6 +262,10 @@ class GeminiManager(
 
     suspend fun analyzeFoodImage(bitmap: Bitmap, additionalInfo: String? = null): Result<FoodNutrients> = analyzeFoodImages(listOf(bitmap), additionalInfo)
 }
+
+/** The served model for display, or null when the transport didn't name one. */
+internal fun String?.toDisplayModel(): String? =
+    this?.let(AiProviders::displayModelName)?.takeIf { it.isNotBlank() }
 
 /** Gemini's day summary for Insights, in the parts the card lays out. */
 data class DaySummaryText(
