@@ -1,0 +1,4 @@
+* Log food from photos with OpenRouter, OpenAI, Anthropic, or Google models
+* Strict fasting mode pauses food logging in a window you set
+* Analyses show which AI model served them
+* AI provider refusals now explain what went wrong
