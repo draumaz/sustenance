@@ -37,8 +37,11 @@ data class FoodNutrients(
  */
 class GeminiManager(
     private val apiKey: String,
-    private val modelName: String = modelName(DEFAULT_MODEL)
+    model: String = DEFAULT_MODEL,
 ) {
+    // Normalize here, not just at the call sites: the model arrives as entered in Settings
+    // ("3.5-flash-lite") or already prefixed, and the URL needs the full name either way.
+    private val modelName: String = modelName(model)
     companion object {
         /** Default model setting, without the "gemini-" prefix (that's how it's entered in Settings). */
         const val DEFAULT_MODEL = "3.5-flash-lite"
