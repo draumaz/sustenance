@@ -6,8 +6,8 @@ import org.json.JSONObject
 /**
  * The food-logging and day-summary prompts, plus the JSON parsing every provider shares. Extracted
  * from GeminiManager so the Gemini, OpenAI-compatible and Anthropic analyzers send identical
- * instructions and tolerate identical reply shapes; the Gemini SDK's Schema builder still builds
- * its own schema from [NUTRIENT_SCHEMA]/[SUMMARY_SCHEMA], which mirror these field lists.
+ * instructions and tolerate identical reply shapes; the schemas below are sent verbatim as
+ * Gemini's REST responseSchema and wrapped for OpenAI's structured-output mode.
  */
 internal object FoodPrompts {
 
@@ -75,42 +75,48 @@ internal object FoodPrompts {
     }
 
     /**
-     * OpenAI-style structured-output schema for the nutrient reply. Every field is required and
-     * non-null, so the model can't skip the explanation or leave unlisted nutrients out; matches
-     * the Schema.obj GeminiManager builds for the native SDK.
+     * The nutrient reply's object schema, sent verbatim as Gemini's REST responseSchema and
+     * wrapped for OpenAI's structured-output mode. Every field is required and non-null, so the
+     * model can't skip the explanation or leave unlisted nutrients out.
      */
-    val NUTRIENT_RESPONSE_FORMAT: String = """
-        {"type":"json_schema","json_schema":{"name":"food_nutrients","strict":true,"schema":{
-          "type":"object","additionalProperties":false,
-          "properties":{
-            "food_item":{"type":"string","description":"Name of the food"},
-            "serving_size":{"type":"string","description":"Serving weight in grams, e.g. '150g'"},
-            "calories":{"type":"number","description":"kcal"},
-            "protein":{"type":"number","description":"grams"},
-            "carbs":{"type":"number","description":"grams"},
-            "fat":{"type":"number","description":"grams"},
-            "fiber":{"type":"number","description":"grams"},
-            "sugar":{"type":"number","description":"grams"},
-            "saturated_fat":{"type":"number","description":"grams"},
-            "sodium":{"type":"number","description":"milligrams"},
-            "explanation":{"type":"array","description":"One point per estimated value","items":{"type":"string"}}
-          },
-          "required":["food_item","serving_size","calories","protein","carbs","fat","fiber","sugar","saturated_fat","sodium","explanation"]
-        }}}
+    val NUTRIENT_SCHEMA: String = """
+        {"type":"object","additionalProperties":false,
+        "properties":{
+          "food_item":{"type":"string","description":"Name of the food"},
+          "serving_size":{"type":"string","description":"Serving weight in grams, e.g. '150g'"},
+          "calories":{"type":"number","description":"kcal"},
+          "protein":{"type":"number","description":"grams"},
+          "carbs":{"type":"number","description":"grams"},
+          "fat":{"type":"number","description":"grams"},
+          "fiber":{"type":"number","description":"grams"},
+          "sugar":{"type":"number","description":"grams"},
+          "saturated_fat":{"type":"number","description":"grams"},
+          "sodium":{"type":"number","description":"milligrams"},
+          "explanation":{"type":"array","description":"One point per estimated value","items":{"type":"string"}}
+        },
+        "required":["food_item","serving_size","calories","protein","carbs","fat","fiber","sugar","saturated_fat","sodium","explanation"]}
     """.trimIndent()
 
-    /** OpenAI-style structured-output schema for the day summary. */
-    val SUMMARY_RESPONSE_FORMAT: String = """
-        {"type":"json_schema","json_schema":{"name":"day_summary","strict":true,"schema":{
-          "type":"object","additionalProperties":false,
-          "properties":{
-            "headline":{"type":"string","description":"One short, warm sentence summing up the day"},
-            "points":{"type":"array","items":{"type":"string"},"description":"One per goal that is over or short, naming the foods that caused it"},
-            "tomorrow":{"type":"array","items":{"type":"string"},"description":"One or two gentle, concrete suggestions for the next day"}
-          },
-          "required":["headline","points","tomorrow"]
-        }}}
+    /** OpenAI-style structured-output wrapper around [NUTRIENT_SCHEMA]. */
+    val NUTRIENT_RESPONSE_FORMAT: String =
+        """{"type":"json_schema","json_schema":{"name":"food_nutrients","strict":true,"schema":$NUTRIENT_SCHEMA}}"""
+            .trimIndent()
+
+    /** The day summary's object schema; see [NUTRIENT_SCHEMA] for the two wrappers. */
+    val SUMMARY_SCHEMA: String = """
+        {"type":"object","additionalProperties":false,
+        "properties":{
+          "headline":{"type":"string","description":"One short, warm sentence summing up the day"},
+          "points":{"type":"array","items":{"type":"string"},"description":"One per goal that is over or short, naming the foods that caused it"},
+          "tomorrow":{"type":"array","items":{"type":"string"},"description":"One or two gentle, concrete suggestions for the next day"}
+        },
+        "required":["headline","points","tomorrow"]}
     """.trimIndent()
+
+    /** OpenAI-style structured-output wrapper around [SUMMARY_SCHEMA]. */
+    val SUMMARY_RESPONSE_FORMAT: String =
+        """{"type":"json_schema","json_schema":{"name":"day_summary","strict":true,"schema":$SUMMARY_SCHEMA}}"""
+            .trimIndent()
 
     /**
      * Anthropic has no JSON-schema mode, so the reply shape is demanded in the prompt instead and

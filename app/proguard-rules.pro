@@ -9,8 +9,6 @@
 -keep class * extends androidx.glance.appwidget.GlanceAppWidget
 
 # Keep Google Generative AI SDK classes and exceptions
--keep class com.google.ai.client.generativeai.** { *; }
--keepclassmembers class com.google.ai.client.generativeai.** { *; }
 
 # Keep kotlinx.serialization classes used by Gemini SDK
 -keep class kotlinx.serialization.** { *; }

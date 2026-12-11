@@ -1,21 +1,15 @@
 package xyz.draumaz.sustenance.util
 
-import com.google.ai.client.generativeai.type.QuotaExceededException
 import android.graphics.Bitmap
+import android.util.Base64
 import android.util.Log
 import androidx.core.graphics.scale
-import com.google.ai.client.generativeai.GenerativeModel
-import com.google.ai.client.generativeai.type.BlockThreshold
-import com.google.ai.client.generativeai.type.HarmCategory
-import com.google.ai.client.generativeai.type.SafetySetting
-import com.google.ai.client.generativeai.type.Schema
-import com.google.ai.client.generativeai.type.content
-import com.google.ai.client.generativeai.type.generationConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -34,6 +28,13 @@ data class FoodNutrients(
     val explanation: List<String> = emptyList(),
 )
 
+/**
+ * The Gemini provider, spoken entirely over the v1beta REST API. The legacy generativeai SDK was
+ * dropped because it can't parse today's error bodies (it throws on a missing 'details' field
+ * instead of showing Google's real message), which made a refused key look like a crash; over
+ * REST we control the request and surface error.message verbatim. Google Search grounding for
+ * typed-food lookups only exists on REST anyway, so one transport covers everything.
+ */
 class GeminiManager(
     private val apiKey: String,
     private val modelName: String = modelName(DEFAULT_MODEL)
@@ -49,66 +50,19 @@ class GeminiManager(
             val trimmed = setting.trim().ifEmpty { DEFAULT_MODEL }
             return if (trimmed.startsWith("gemini-")) trimmed else "gemini-$trimmed"
         }
-    }
 
-    // Food logging talks about bodies and portions, which the default filters sometimes trip on.
-    private val safetySettings = listOf(
-        SafetySetting(HarmCategory.HARASSMENT, BlockThreshold.NONE),
-        SafetySetting(HarmCategory.HATE_SPEECH, BlockThreshold.NONE),
-        SafetySetting(HarmCategory.SEXUALLY_EXPLICIT, BlockThreshold.NONE),
-        SafetySetting(HarmCategory.DANGEROUS_CONTENT, BlockThreshold.NONE)
-    )
-
-    private val model = GenerativeModel(
-        modelName = modelName,
-        apiKey = apiKey,
-        generationConfig = generationConfig {
-            responseMimeType = "application/json"
-            // Every field is required and non-null, so the model can't skip the explanation or leave unlisted nutrients out.
-            responseSchema = Schema.obj(
-                "food",
-                "Nutrients for the pictured food",
-                Schema.str("food_item", "Name of the food"),
-                Schema.str("serving_size", "Serving weight in grams, e.g. '150g'"),
-                Schema.double("calories", "kcal"),
-                Schema.double("protein", "grams"),
-                Schema.double("carbs", "grams"),
-                Schema.double("fat", "grams"),
-                Schema.double("fiber", "grams"),
-                Schema.double("sugar", "grams"),
-                Schema.double("saturated_fat", "grams"),
-                Schema.double("sodium", "milligrams"),
-                Schema.arr("explanation", "One point per estimated value", Schema.str("point", "One brief sentence")),
-            )
-        },
-        safetySettings = safetySettings,
-    )
-
-    // The food model is locked to the nutrient JSON schema, so the day summary needs its own
-    // model and schema. Lazy: most instances only ever analyse photos.
-    private val summaryModel by lazy {
-        GenerativeModel(
-            modelName = modelName,
-            apiKey = apiKey,
-            generationConfig = generationConfig {
-                responseMimeType = "application/json"
-                // Split into parts so the card can lay them out, rather than one wall of text.
-                responseSchema = Schema.obj(
-                    "summary",
-                    "A kind summary of the user's day",
-                    Schema.str("headline", "One short, warm sentence summing up the day"),
-                    Schema.arr("points", "One per goal that is over or short, naming the foods that caused it", Schema.str("point", "One brief sentence")),
-                    Schema.arr("tomorrow", "One or two gentle, concrete suggestions for the next day", Schema.str("tip", "One brief sentence")),
-                )
-            },
-            safetySettings = safetySettings,
-        )
+        // Food logging talks about bodies and portions, which the default filters sometimes trip on.
+        private val safetySettings = JSONArray().apply {
+            listOf("HARASSMENT", "HATE_SPEECH", "SEXUALLY_EXPLICIT", "DANGEROUS_CONTENT").forEach {
+                put(JSONObject().put("category", "HARM_CATEGORY_$it").put("threshold", "BLOCK_NONE"))
+            }
+        }
     }
 
     suspend fun verifyModel(): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            val response = model.generateContent("ping")
-            if (response.text != null) {
+            val response = generateText("ping", withSearch = false)
+            if (response.isNotBlank()) {
                 Result.success(Unit)
             } else {
                 Result.failure(Exception("Empty response"))
@@ -118,17 +72,7 @@ class GeminiManager(
         } catch (e: Exception) {
             Log.e("GeminiManager", "Verification failed", e)
             val msg = e.localizedMessage ?: e.message ?: e.javaClass.simpleName
-            // When Google refuses the request the legacy SDK can't even parse the error body
-            // (MissingFieldException on 'details'), so the raw message is serialization noise.
-            // Say what it means instead.
-            val clean = if (msg.contains("Unexpected Response", ignoreCase = true) ||
-                msg.contains("MissingFieldException")
-            ) {
-                "Gemini rejected the key or model"
-            } else {
-                msg
-            }
-            Result.failure(Exception(clean))
+            Result.failure(Exception(msg))
         }
     }
 
@@ -151,36 +95,38 @@ class GeminiManager(
                 } else bitmap
             }
 
-            val response = model.generateContent(
-                content {
-                    scaledBitmaps.forEach { image(it) }
-                    // Shared with the OpenAI-compatible and Anthropic analyzers.
-                    text(FoodPrompts.imagePrompt(additionalInfo))
-                }
-            )
-            
+            val parts = JSONArray()
+            scaledBitmaps.forEach { scaled ->
+                val stream = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, 90, stream)
+                parts.put(JSONObject()
+                    .put("inlineData", JSONObject()
+                        .put("mimeType", "image/jpeg")
+                        .put("data", Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP))))
+            }
+            // The scaled copies are ours; the originals belong to the camera pipeline.
             scaledBitmaps.forEachIndexed { index, scaled ->
                 if (scaled != bitmaps[index]) scaled.recycle()
             }
-            
-            val text = try {
-                response.text
-            } catch (e: Exception) {
-                val candidate = response.candidates.firstOrNull()
-                val reason = candidate?.finishReason
-                val msg = e.localizedMessage ?: e.message ?: e.toString()
-                return@withContext Result.failure(Exception(
-                    if (msg.contains("Unexpected Response", ignoreCase = true)) "No response from Gemini"
-                    else if (reason != null) "Gemini error ($reason): $msg" else "Gemini error: $msg"
-                ))
-            } ?: return@withContext Result.failure(Exception("No response from Gemini"))
-            
+            parts.put(JSONObject().put("text", FoodPrompts.imagePrompt(additionalInfo)))
+
+            val text = generate(
+                JSONObject()
+                    .put("contents", JSONArray().put(JSONObject()
+                        .put("role", "user")
+                        .put("parts", parts)))
+                    .put("generationConfig", JSONObject()
+                        .put("responseMimeType", "application/json")
+                        .put("responseSchema", JSONObject(FoodPrompts.NUTRIENT_SCHEMA)))
+                    .put("safetySettings", safetySettings),
+            )
+
             parseNutrients(text)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e("GeminiManager", "Analysis failed", e)
-            if (e.isQuotaExceeded()) return@withContext Result.failure(GeminiQuotaException())
+            if (e.isQuota) return@withContext Result.failure(GeminiQuotaException())
             val msg = e.localizedMessage ?: e.message
             val displayError = if (!msg.isNullOrBlank() && !msg.contains("Unexpected Response", ignoreCase = true)) msg else "No response from Gemini"
             Result.failure(Exception(displayError))
@@ -214,32 +160,31 @@ class GeminiManager(
             throw e
         } catch (e: Exception) {
             Log.e("GeminiManager", "Text analysis failed", e)
-            if (e is GeminiHttpException && e.isQuota) return@withContext Result.failure(GeminiQuotaException())
+            if (e.isQuota) return@withContext Result.failure(GeminiQuotaException())
             val msg = e.localizedMessage ?: e.message
             Result.failure(Exception(if (msg.isNullOrBlank()) "No response from Gemini" else msg))
         }
     }
 
     /**
-     * One generateContent call over REST, returning the reply text. The legacy SDK has no Google
-     * Search tool, hence REST. No responseSchema either: not every model accepts one alongside
-     * tools, so the prompt asks for JSON and [parseNutrients] digs it out of the reply.
-     * Throws [GeminiHttpException] when the API refuses the request.
+     * One generateContent call over REST, returning the reply text. [withSearch] adds the Google
+     * Search tool for grounded lookups. Throws [GeminiHttpException] when the API refuses the
+     * request, carrying Google's status string and message.
      */
     private fun generateText(prompt: String, withSearch: Boolean): String {
         val body = JSONObject()
             .put("contents", JSONArray().put(JSONObject()
                 .put("role", "user")
                 .put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
-            .put("safetySettings", JSONArray().apply {
-                listOf("HARASSMENT", "HATE_SPEECH", "SEXUALLY_EXPLICIT", "DANGEROUS_CONTENT").forEach {
-                    put(JSONObject().put("category", "HARM_CATEGORY_$it").put("threshold", "BLOCK_NONE"))
-                }
-            })
+            .put("safetySettings", safetySettings)
         if (withSearch) body.put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
+        return generate(body)
+    }
 
+    /** POSTs [body] to generateContent and returns the concatenated reply text. */
+    private fun generate(body: JSONObject): String {
         val connection = URL("$API_BASE/models/$modelName:generateContent").openConnection() as HttpURLConnection
-        val (status, responseText) = try {
+        try {
             connection.requestMethod = "POST"
             connection.connectTimeout = 15_000
             // Searching and reading pages takes noticeably longer than a plain answer.
@@ -250,28 +195,28 @@ class GeminiManager(
             connection.outputStream.use { it.write(body.toString().toByteArray()) }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            code to (stream?.bufferedReader()?.use { it.readText() }.orEmpty())
+            val responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+
+            if (code !in 200..299) {
+                val error = try { JSONObject(responseText).optJSONObject("error") } catch (_: Exception) { null }
+                val msg = error?.optString("message")?.takeIf { it.isNotBlank() } ?: "HTTP $code"
+                throw GeminiHttpException(code, error?.optString("status").orEmpty(), msg)
+            }
+
+            // Answers can come back split across several text parts.
+            val candidate = JSONObject(responseText).optJSONArray("candidates")?.optJSONObject(0)
+            val parts = candidate?.optJSONObject("content")?.optJSONArray("parts")
+            val text = parts?.let { arr ->
+                (0 until arr.length()).joinToString("") { arr.optJSONObject(it)?.optString("text").orEmpty() }
+            }.orEmpty()
+            if (text.isBlank()) {
+                val reason = candidate?.optString("finishReason").orEmpty()
+                throw Exception(if (reason.isNotBlank() && reason != "STOP") "Gemini error ($reason)" else "No response from Gemini")
+            }
+            return text
         } finally {
             connection.disconnect()
         }
-
-        if (status !in 200..299) {
-            val error = try { JSONObject(responseText).optJSONObject("error") } catch (_: Exception) { null }
-            val msg = error?.optString("message")?.takeIf { it.isNotBlank() } ?: "HTTP $status"
-            throw GeminiHttpException(status, error?.optString("status").orEmpty(), msg)
-        }
-
-        // Grounded answers can come back split across several text parts.
-        val candidate = JSONObject(responseText).optJSONArray("candidates")?.optJSONObject(0)
-        val parts = candidate?.optJSONObject("content")?.optJSONArray("parts")
-        val text = parts?.let { arr ->
-            (0 until arr.length()).joinToString("") { arr.optJSONObject(it)?.optString("text").orEmpty() }
-        }.orEmpty()
-        if (text.isBlank()) {
-            val reason = candidate?.optString("finishReason").orEmpty()
-            throw Exception(if (reason.isNotBlank() && reason != "STOP") "Gemini error ($reason)" else "No response from Gemini")
-        }
-        return text
     }
 
     /**
@@ -283,8 +228,17 @@ class GeminiManager(
     suspend fun summarizeDay(dayReport: String, language: String, finishedDay: Boolean): Result<DaySummaryText> = withContext(Dispatchers.IO) {
         try {
             // Prompt and reply parsing live in FoodPrompts, shared with the other providers.
-            val text = summaryModel.generateContent(FoodPrompts.summaryPrompt(dayReport, language, finishedDay)).text
-                ?: return@withContext Result.failure(Exception("No response from Gemini"))
+            val text = generate(
+                JSONObject()
+                    .put("contents", JSONArray().put(JSONObject()
+                        .put("role", "user")
+                        .put("parts", JSONArray().put(JSONObject()
+                            .put("text", FoodPrompts.summaryPrompt(dayReport, language, finishedDay))))))
+                    .put("generationConfig", JSONObject()
+                        .put("responseMimeType", "application/json")
+                        .put("responseSchema", JSONObject(FoodPrompts.SUMMARY_SCHEMA)))
+                    .put("safetySettings", safetySettings),
+            )
             val summary = FoodPrompts.parseDaySummary(text)
                 ?: return@withContext Result.failure(Exception("No response from Gemini"))
             Result.success(summary)
@@ -292,7 +246,7 @@ class GeminiManager(
             throw e
         } catch (e: Exception) {
             Log.e("GeminiManager", "Day summary failed", e)
-            Result.failure(if (e.isQuotaExceeded()) GeminiQuotaException() else e)
+            Result.failure(if (e.isQuota) GeminiQuotaException() else e)
         }
     }
 
@@ -320,9 +274,10 @@ private class GeminiHttpException(val status: Int, val apiStatus: String, messag
     val isQuota get() = status == 429 || apiStatus == "RESOURCE_EXHAUSTED"
 }
 
-/** The SDK usually throws [QuotaExceededException], but some paths only carry the status text. */
-private fun Throwable.isQuotaExceeded(): Boolean {
-    if (this is QuotaExceededException) return true
-    val msg = message.orEmpty()
-    return msg.contains("RESOURCE_EXHAUSTED") || msg.contains("429")
-}
+/** Quota checks live on the message text too, since some paths only carry the status string. */
+private val Throwable.isQuota: Boolean
+    get() {
+        if (this is GeminiHttpException) return isQuota
+        val msg = message.orEmpty()
+        return msg.contains("RESOURCE_EXHAUSTED") || msg.contains("429")
+    }
