@@ -14,6 +14,11 @@
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Every AI provider call is a plain HTTPS request. Declared explicitly: the legacy
+         generativeai SDK used to bring this in transitively, and dropping that dependency
+         silently left the merged manifest without it, blocking all app networking. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <uses-permission android:name="android.permission.CAMERA" />
 
     <!-- The binge check-in's hold-to-log ramp drives the motor directly (no runtime prompt) -->
