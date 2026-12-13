@@ -126,7 +126,7 @@ private class OpenAiCompatFoodAnalyzer(
                 parts.put(JSONObject().put("type", "text").put("text", FoodPrompts.imagePrompt(additionalInfo)))
 
                 val (text, served) = chatWithSchemaFallback(
-                    JSONArray().put(JSONObject().put("role", "user").put("content", parts)),
+                    messagesWithSystem(FoodPrompts.FOOD_SYSTEM_PROMPT, parts),
                     FoodPrompts.NUTRIENT_RESPONSE_FORMAT,
                 ).getOrThrow()
                 FoodPrompts.parseFoodNutrients(text).map { it.copy(servedModel = served.toDisplayModel()) }
@@ -141,9 +141,10 @@ private class OpenAiCompatFoodAnalyzer(
     private suspend fun analyzeFoodText(description: String): Result<FoodNutrients> = withContext(Dispatchers.IO) {
         try {
             val (text, served) = chatWithSchemaFallback(
-                JSONArray().put(JSONObject()
-                    .put("role", "user")
-                    .put("content", FoodPrompts.foodTextPrompt(description, canSearch = false))),
+                messagesWithSystem(
+                    FoodPrompts.FOOD_SYSTEM_PROMPT,
+                    FoodPrompts.foodTextPrompt(description, canSearch = false),
+                ),
                 FoodPrompts.NUTRIENT_RESPONSE_FORMAT,
             ).getOrThrow()
             FoodPrompts.parseFoodNutrients(text).map { it.copy(servedModel = served.toDisplayModel()) }
@@ -159,9 +160,10 @@ private class OpenAiCompatFoodAnalyzer(
         withContext(Dispatchers.IO) {
             try {
                 val (text, _) = chatWithSchemaFallback(
-                    JSONArray().put(JSONObject()
-                        .put("role", "user")
-                        .put("content", FoodPrompts.summaryPrompt(dayReport, language, finishedDay))),
+                    messagesWithSystem(
+                        FoodPrompts.SUMMARY_SYSTEM_PROMPT,
+                        FoodPrompts.summaryPrompt(dayReport, language, finishedDay),
+                    ),
                     FoodPrompts.SUMMARY_RESPONSE_FORMAT,
                 ).getOrThrow()
                 val summary = FoodPrompts.parseDaySummary(text)
@@ -174,6 +176,11 @@ private class OpenAiCompatFoodAnalyzer(
                 Result.failure(e)
             }
         }
+
+    private fun messagesWithSystem(system: String, userContent: Any): JSONArray =
+        JSONArray()
+            .put(JSONObject().put("role", "system").put("content", system))
+            .put(JSONObject().put("role", "user").put("content", userContent))
 
     private fun analysisFailure(e: Exception): Result<FoodNutrients> {
         if (e is ProviderQuotaException) return Result.failure(e)
@@ -312,9 +319,13 @@ private class AnthropicFoodAnalyzer(
                 }
                 blocks.put(JSONObject()
                     .put("type", "text")
-                    .put("text", FoodPrompts.imagePrompt(additionalInfo) + FoodPrompts.ANTHROPIC_JSON_INSTRUCTION))
+                    .put("text", FoodPrompts.imagePrompt(additionalInfo)))
 
-                val (text, served) = messages(null, blocks, 4096).getOrThrow()
+                val (text, served) = messages(
+                    system = FoodPrompts.FOOD_SYSTEM_PROMPT + FoodPrompts.ANTHROPIC_JSON_INSTRUCTION,
+                    blocks = blocks,
+                    maxTokens = 4096,
+                ).getOrThrow()
                 FoodPrompts.parseFoodNutrients(text).map { it.copy(servedModel = served.toDisplayModel()) }
             } catch (e: CancellationException) {
                 throw e
@@ -328,10 +339,10 @@ private class AnthropicFoodAnalyzer(
     private suspend fun analyzeFoodText(description: String): Result<FoodNutrients> = withContext(Dispatchers.IO) {
         try {
             val (text, served) = messages(
-                system = null,
+                system = FoodPrompts.FOOD_SYSTEM_PROMPT + FoodPrompts.ANTHROPIC_JSON_INSTRUCTION,
                 blocks = JSONArray().put(JSONObject()
                     .put("type", "text")
-                    .put("text", FoodPrompts.foodTextPrompt(description, canSearch = false) + FoodPrompts.ANTHROPIC_JSON_INSTRUCTION)),
+                    .put("text", FoodPrompts.foodTextPrompt(description, canSearch = false))),
                 maxTokens = 4096,
             ).getOrThrow()
             FoodPrompts.parseFoodNutrients(text).map { it.copy(servedModel = served.toDisplayModel()) }
@@ -348,7 +359,7 @@ private class AnthropicFoodAnalyzer(
         withContext(Dispatchers.IO) {
             try {
                 val (text, _) = messages(
-                    system = "You are a warm, encouraging nutrition coach inside a food tracking app. Reply with only one JSON object and nothing else, no markdown fences: {\"headline\": str, \"points\": [str], \"tomorrow\": [str]}." ,
+                    system = FoodPrompts.SUMMARY_SYSTEM_PROMPT + FoodPrompts.ANTHROPIC_SUMMARY_JSON_INSTRUCTION,
                     blocks = JSONArray().put(JSONObject()
                         .put("type", "text")
                         .put("text", FoodPrompts.summaryPrompt(dayReport, language, finishedDay))),

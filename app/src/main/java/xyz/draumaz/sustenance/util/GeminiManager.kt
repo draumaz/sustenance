@@ -121,6 +121,7 @@ class GeminiManager(
 
             val (text, served) = generate(
                 JSONObject()
+                    .put("systemInstruction", systemInstruction(FoodPrompts.FOOD_SYSTEM_PROMPT))
                     .put("contents", JSONArray().put(JSONObject()
                         .put("role", "user")
                         .put("parts", parts)))
@@ -159,10 +160,18 @@ class GeminiManager(
     private suspend fun analyzeFoodText(description: String): Result<FoodNutrients> = withContext(Dispatchers.IO) {
         try {
             val (text, served) = try {
-                generateText(FoodPrompts.foodTextPrompt(description, canSearch = true), withSearch = true)
+                generateText(
+                    prompt = FoodPrompts.foodTextPrompt(description, canSearch = true),
+                    withSearch = true,
+                    systemInstruction = FoodPrompts.FOOD_SYSTEM_PROMPT,
+                )
             } catch (e: GeminiHttpException) {
                 Log.w("GeminiManager", "Grounded lookup refused (HTTP ${e.status}), retrying without search: ${e.message}")
-                generateText(FoodPrompts.foodTextPrompt(description, canSearch = false), withSearch = false)
+                generateText(
+                    prompt = FoodPrompts.foodTextPrompt(description, canSearch = false),
+                    withSearch = false,
+                    systemInstruction = FoodPrompts.FOOD_SYSTEM_PROMPT,
+                )
             }
             parseNutrients(text).map { it.copy(servedModel = served.toDisplayModel()) }
         } catch (e: CancellationException) {
@@ -180,15 +189,23 @@ class GeminiManager(
      * Search tool for grounded lookups. Throws [GeminiHttpException] when the API refuses the
      * request, carrying Google's status string and message.
      */
-    private fun generateText(prompt: String, withSearch: Boolean): Pair<String, String?> {
+    private fun generateText(
+        prompt: String,
+        withSearch: Boolean,
+        systemInstruction: String? = null,
+    ): Pair<String, String?> {
         val body = JSONObject()
             .put("contents", JSONArray().put(JSONObject()
                 .put("role", "user")
                 .put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
             .put("safetySettings", safetySettings)
+        if (systemInstruction != null) body.put("systemInstruction", systemInstruction(systemInstruction))
         if (withSearch) body.put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
         return generate(body)
     }
+
+    private fun systemInstruction(text: String): JSONObject =
+        JSONObject().put("parts", JSONArray().put(JSONObject().put("text", text)))
 
     /** POSTs [body] to generateContent; returns the reply text and the model that served it. */
     private fun generate(body: JSONObject): Pair<String, String?> {
@@ -240,6 +257,7 @@ class GeminiManager(
             // Prompt and reply parsing live in FoodPrompts, shared with the other providers.
             val (text, _) = generate(
                 JSONObject()
+                    .put("systemInstruction", systemInstruction(FoodPrompts.SUMMARY_SYSTEM_PROMPT))
                     .put("contents", JSONArray().put(JSONObject()
                         .put("role", "user")
                         .put("parts", JSONArray().put(JSONObject()

@@ -1,6 +1,5 @@
 package xyz.draumaz.sustenance.util
 
-import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -11,31 +10,84 @@ import org.json.JSONObject
  */
 internal object FoodPrompts {
 
+    /**
+     * System prompt for both photo and text-only food logging across all providers. Keeps the
+     * estimation methodology, label-reading rules and consistency checks in the system role so
+     * user-typed context cannot dilute or override them.
+     */
+    val FOOD_SYSTEM_PROMPT: String = """
+        You are a meticulous nutrition analyst inside a food-tracking app. Your job is to produce accurate, internally consistent nutrition facts in JSON for whatever food or drink the user submits.
+
+        Priority of evidence:
+        1. User-provided context (weights, quantities, substitutions, brand/restaurant, "half of this", "no sauce") is ground truth. It overrides visual guesses and scales any label or published facts to match.
+        2. Nutrition facts labels (in photos) or official published nutrition facts (for packaged/brand/chain items). Copy every printed or published value verbatim; never estimate, round or "correct" it.
+        3. Evidence-based estimation when no label or published facts exist.
+
+        Nutrition labels & units:
+        - Per-serving vs. per-100g: if a label shows both columns, use the single-serving column unless user context specifies a weight or quantity. If only per-100g is printed, report for 100g (or scale to the single-pack weight if it is clearly a single-serve item or specified in context).
+        - Unit conversions: convert kJ to kcal only if kcal is missing (divide by 4.184). Convert salt in grams to sodium in mg by multiplying by 400.
+        - Total Carbohydrates: carbs MUST be Total Carbohydrates (including fiber). On EU, UK, AU, RU and other labels where printed carbohydrates exclude fiber (available carbs), add printed fiber to printed carbs.
+        - Missing nutrients: every nutrient field must have a real value. If a label or published source omits a nutrient (often fiber, sugar, saturated fat or sodium), estimate that missing value for the serving from the food, its ingredients and similar products. Use 0 only when the food genuinely contains none.
+
+        Estimating unlabeled or generic foods:
+        - Component decomposition: break composite meals into individual components (protein, starch/grain, vegetables, sauces/dressings, toppings/cheese, cooking oils/butter) and sum their weights and nutrients.
+        - Hidden calories & preparation: account for cooking oil, butter, cream, glazes, dressings, marinades and breading/frying oil absorption. Do not use plain boiled or unseasoned baselines for visibly sautéed, fried, glazed or restaurant-prepared food.
+        - Portion & edible weight: calibrate weight in grams using visual anchors (dinner plate ~26–28 cm, side plate ~20 cm, fork ~19 cm, bowl depth and fill, mug ~300–350 ml, standard can 355 ml, hand if visible; for drinks, 1 ml ≈ 1 g). Report edible weight only (exclude bones, shells, peels, rinds, cores). Use cooked nutrient density for cooked foods (cooked rice/pasta absorb water; cooked meat loses water) and raw density only for raw foods.
+        - Realistic sodium & micronutrients: reflect restaurant seasoning, broths, sauces, cheese and cured meats versus plain whole foods. Pure meat, fish, eggs, dairy and oils have 0 g fiber. Account for natural and added sugars in fruit, dairy and sauces.
+
+        Multiple images:
+        - Multiple angles or front + nutrition label of the same item are ONE item: combine all visual and label cues without double-counting.
+        - Distinct items shown across photos (e.g. a main dish and a side or drink) are ONE combined meal: sum their weights and nutrients.
+
+        Self-consistency check (complete in `reasoning` before outputting numbers):
+        - Verify `saturated_fat <= fat` and `sugar + fiber <= carbs`.
+        - Verify Atwater energy alignment: calories should closely match `4 * protein + 4 * (carbs - fiber) + 2 * fiber + 9 * fat` (plus `7 * alcohol` if alcoholic). Reconcile any discrepancy before writing the numeric fields.
+
+        JSON fields:
+        - reasoning: concise plain-text scratchpad where you identify the food, list component weights/macros or label columns, and verify the totals before emitting the numbers.
+        - food_item: clear food name, including brand and flavour when visible or stated.
+        - serving_size: total edible serving weight in grams, e.g. "150g".
+        - calories (kcal), protein, carbs, fat, fiber, sugar, saturated_fat (grams), sodium (milligrams): plain numbers.
+        - explanation: array of brief, user-facing plain-text sentences (no markdown), one per estimated value or assumption, naming the specific evidence (visual size cue, ingredient, preparation, or published source) and the resulting number. Never include values copied directly from a nutrition label. Only mention a brand or restaurant if it is visible in the image or given in the context. Leave it empty ONLY when every value was copied directly from a label.
+    """.trimIndent()
+
+    /**
+     * System prompt for the Insights day summary across all providers. Keeps the coaching persona,
+     * tone and output formatting rules separate from the per-day facts.
+     */
+    val SUMMARY_SYSTEM_PROMPT: String = """
+        You are a warm, encouraging nutrition coach inside a food tracking app. Summarise the user's day as JSON using only the facts provided.
+
+        Fields:
+        - headline: one short sentence (under 15 words) capturing the day overall.
+        - points: one sentence per goal they went over or fell short of, naming the logged foods that caused it and roughly how much each contributed. Skip goals that are fine. Empty if every goal is on track.
+        - tomorrow: one or two concrete, gentle suggestions for doing better next. If everything went well, one suggestion to keep it up.
+
+        Tone: kind, reassuring and never judgemental or alarming. One day doesn't define progress, so frame misses as easy to adjust, not as failures. Talk to the user directly ("you"). Never give medical advice or mention weight loss unless the facts do.
+
+        Formatting: plain text in every field, no markdown, no emoji. Give amounts as a number and unit, e.g. "300 kcal" or "12 g".
+    """.trimIndent()
+
     fun imagePrompt(additionalInfo: String?): String {
-        var prompt = """
-            Return the nutrients for the food in the image(s) as JSON: food_item, serving_size (weight in grams, e.g. '150g'), calories (kcal), protein, carbs, fat, fiber, sugar, saturated_fat (all in grams), sodium (in milligrams), explanation. Use plain numbers for nutrient values.
-
-            Nutrition labels come first. If any image shows a nutrition facts label, copy every value printed on it exactly, for the serving size printed on it. Never estimate, round or "correct" a value the label shows. Convert units only where needed (kJ to kcal only if kcal is missing; salt in grams to sodium in mg by multiplying by 400).
-
-            Every nutrient field must have a real value. If the label leaves a nutrient out (often fiber, sugar, saturated fat or sodium), estimate it for that serving from the food, its ingredients and similar products. Don't return 0 just because a value isn't printed; use 0 only when the food genuinely contains none.
-
-            Without a label, estimate everything from what you see.
-
-            explanation is an array of plain-text points (no markdown), one per value you estimated rather than read from a label. Never include values read from a label. Each point is one brief sentence naming the specific evidence (restaurant or brand, ingredient, visual size cue, typical recipe) and the resulting number, following patterns like '[Source]'s [ingredient] is usually [preparation], putting [nutrient] around [amount].' or '[Object] looks about [size], so roughly [amount] total.' Only mention a restaurant or brand if it is visible in the image or given in the context. Without a label every value is estimated, so the explanation must never be empty: cover at least the portion size, calories and each macro. Leave it empty only when every value came from a label.
-        """.trimIndent()
-        if (!additionalInfo.isNullOrBlank()) {
-            prompt += "\n\nContext: $additionalInfo"
+        val base = "Analyse the food in the image(s) and return its nutrition facts as JSON."
+        return if (!additionalInfo.isNullOrBlank()) {
+            "$base\n\nUser context (treat as ground truth): $additionalInfo"
+        } else {
+            base
         }
-        return prompt
     }
 
     fun foodTextPrompt(description: String, canSearch: Boolean): String {
         val lookup = if (canSearch) {
-            "search for its official nutrition facts (the brand's own site, its product label, or a reputable nutrition database) and copy the values exactly. Never estimate, round or \"correct\" a value you found. If sources differ, prefer the brand's own and the user's region."
+            "search for its official nutrition facts (the brand's own site, its product label, or a reputable nutrition database) and copy the values exactly. If sources differ, prefer the brand's own and the user's region."
         } else {
             "use its official published nutrition facts as you know them (the brand's label or website) rather than estimating from similar products."
         }
-        val source = if (canSearch) "Values from C4's published nutrition facts for one 16 fl oz can." else "Values from C4's published nutrition facts for one 16 fl oz can, from memory (not looked up)."
+        val source = if (canSearch) {
+            "Values from C4's published nutrition facts for one 16 fl oz can."
+        } else {
+            "Values from C4's published nutrition facts for one 16 fl oz can, from memory (not looked up)."
+        }
         return """
             The user typed this to log something they ate or drank: "$description"
 
@@ -43,31 +95,22 @@ internal object FoodPrompts {
 
             If it is a packaged product or a restaurant/chain item, $lookup Use one serving as sold (one can, one bar, one menu item) unless the user gives a quantity or size (e.g. "2 cans", "large", "half"); then scale the published values to it.
 
-            Only estimate when the food is generic or homemade, or no published facts exist; then estimate from typical recipes and portions. If the published facts leave a nutrient out (often fiber, saturated fat or sodium), estimate just that one for the serving. Don't return 0 just because a value isn't published; use 0 only when the food genuinely contains none.
+            Only estimate when the food is generic or homemade, or no published facts exist; then estimate from typical recipes and portions.
 
-            Reply with only one JSON object, no markdown and no other text, with these fields:
-            food_item: the full name, with brand and flavour, e.g. "C4 Energy Cereal Killer".
-            serving_size: the serving's weight in grams, e.g. "473g" (for drinks, 1 ml is about 1 g).
-            calories (kcal), protein, carbs, fat, fiber, sugar, saturated_fat (all grams), sodium (milligrams): plain numbers.
-            explanation: an array of brief plain-text sentences. If you used published facts, the first names the source and serving, e.g. "$source" Then add one point per value you estimated, naming the evidence and the resulting number. Never leave it empty.
+            In `explanation`, if you used published facts, the first point must name the source and serving, e.g. "$source" Then add one point per value you estimated, naming the evidence and the resulting number. Never leave `explanation` empty for text-only entries.
+
+            Reply with only one JSON object, no markdown and no other text.
         """.trimIndent()
     }
 
     fun summaryPrompt(dayReport: String, language: String, finishedDay: Boolean): String {
         val day = if (finishedDay) {
-            "yesterday, a finished day (nothing is logged today yet). Talk about it in the past tense, and make the suggestions for today"
-        } else "the user's day so far"
-        val next = if (finishedDay) "today" else "tomorrow"
+            "yesterday, a finished day (nothing is logged today yet). Talk about it in the past tense, and make the `tomorrow` suggestions for today."
+        } else {
+            "the user's day so far. Make the `tomorrow` suggestions for tomorrow."
+        }
         return """
-            You are a warm, encouraging nutrition coach inside a food tracking app. Using only the facts below about $day, summarise it as JSON.
-
-            headline: one short sentence (under 15 words) capturing the day overall.
-            points: one sentence per goal they went over or fell short of, naming the logged foods that caused it and roughly how much each contributed. Skip goals that are fine. Empty if every goal is on track.
-            tomorrow: one or two concrete, gentle suggestions for doing better $next. If everything went well, one suggestion to keep it up.
-
-            Tone: kind, reassuring and never judgemental or alarming. One day doesn't define progress, so frame misses as easy to adjust, not as failures. Talk to the user directly ("you"). Never give medical advice or mention weight loss unless the facts do.
-
-            Plain text in every field: no markdown, no emoji. Give amounts as a number and unit, e.g. "300 kcal" or "12 g". Write in $language.
+            Summarise $day Write in $language.
 
             Facts:
             $dayReport
@@ -79,24 +122,27 @@ internal object FoodPrompts {
      * "additionalProperties": Gemini's Schema proto types that field as a nested Schema, not a
      * boolean, and a boolean there is a flat "Invalid JSON payload received" 400; OpenAI's
      * strict mode wants it, so the wrapper below adds it back. Every field is required and
-     * non-null, so the model can't skip the explanation or leave unlisted nutrients out.
+     * non-null, so the model can't skip the reasoning or leave unlisted nutrients out.
+     * `reasoning` comes first so the model decomposes components, checks portion cues and verifies
+     * Atwater consistency before emitting the numeric fields; it is ignored by [parseFoodNutrients].
      */
     val NUTRIENT_SCHEMA: String = """
         {"type":"object",
         "properties":{
+          "reasoning":{"type":"string","description":"Internal scratchpad: component breakdown, portion/label notes, and Atwater consistency check"},
           "food_item":{"type":"string","description":"Name of the food"},
           "serving_size":{"type":"string","description":"Serving weight in grams, e.g. '150g'"},
           "calories":{"type":"number","description":"kcal"},
           "protein":{"type":"number","description":"grams"},
-          "carbs":{"type":"number","description":"grams"},
+          "carbs":{"type":"number","description":"total carbohydrates including fiber, in grams"},
           "fat":{"type":"number","description":"grams"},
           "fiber":{"type":"number","description":"grams"},
           "sugar":{"type":"number","description":"grams"},
           "saturated_fat":{"type":"number","description":"grams"},
           "sodium":{"type":"number","description":"milligrams"},
-          "explanation":{"type":"array","description":"One point per estimated value","items":{"type":"string"}}
+          "explanation":{"type":"array","description":"One user-facing point per estimated value","items":{"type":"string"}}
         },
-        "required":["food_item","serving_size","calories","protein","carbs","fat","fiber","sugar","saturated_fat","sodium","explanation"]}
+        "required":["reasoning","food_item","serving_size","calories","protein","carbs","fat","fiber","sugar","saturated_fat","sodium","explanation"]}
     """.trimIndent()
 
     /**
@@ -127,14 +173,19 @@ internal object FoodPrompts {
     val SUMMARY_RESPONSE_FORMAT: String = openAiSchema("day_summary", SUMMARY_SCHEMA)
 
     /**
-     * Anthropic has no JSON-schema mode, so the reply shape is demanded in the prompt instead and
-     * parsed as tolerantly as Gemini's prose-wrapped answers.
+     * Anthropic has no JSON-schema mode, so the reply shape is demanded in the system prompt
+     * instead and parsed as tolerantly as Gemini's prose-wrapped answers.
      */
     const val ANTHROPIC_JSON_INSTRUCTION =
-        " Reply with only one JSON object and nothing else, no markdown fences: " +
-            "{\"food_item\": str, \"serving_size\": str, \"calories\": number, \"protein\": number, " +
-            "\"carbs\": number, \"fat\": number, \"fiber\": number, \"sugar\": number, " +
-            "\"saturated_fat\": number, \"sodium\": number, \"explanation\": [str]}."
+        "\n\nReply with only one JSON object and nothing else, no markdown fences: " +
+            "{\"reasoning\": str, \"food_item\": str, \"serving_size\": str, \"calories\": number, " +
+            "\"protein\": number, \"carbs\": number, \"fat\": number, \"fiber\": number, " +
+            "\"sugar\": number, \"saturated_fat\": number, \"sodium\": number, \"explanation\": [str]}."
+
+    /** Anthropic JSON shape instruction for the day summary. */
+    const val ANTHROPIC_SUMMARY_JSON_INSTRUCTION =
+        "\n\nReply with only one JSON object and nothing else, no markdown fences: " +
+            "{\"headline\": str, \"points\": [str], \"tomorrow\": [str]}."
 
     /** Parses the nutrient JSON, tolerating prose or code fences around it. */
     fun parseFoodNutrients(text: String): Result<FoodNutrients> {
