@@ -888,7 +888,7 @@ fun SettingsScreen(
                             )
                             Text(
                                 text = stringResource(R.string.settings_title),
-                                style = MaterialTheme.typography.titleLarge.copy(fontSize = 25.sp),
+                                style = MaterialTheme.typography.titleLargeEmphasized.copy(fontSize = 26.sp),
                                 fontWeight = FontWeight.Bold,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
@@ -1024,7 +1024,7 @@ private fun SettingsColumn(modifier: Modifier = Modifier, content: @Composable (
 private fun SectionLabel(text: String) {
     Text(
         text,
-        style = MaterialTheme.typography.titleSmall,
+        style = MaterialTheme.typography.labelLargeEmphasized,
         color = MaterialTheme.colorScheme.primary,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(start = 24.dp, top = 8.dp),

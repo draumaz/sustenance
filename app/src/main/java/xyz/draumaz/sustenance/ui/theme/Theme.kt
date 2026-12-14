@@ -69,12 +69,12 @@ private fun TextUnit.tighten(by: Float = 0.5f): TextUnit = if (isSpecified) (val
 
 /** Default chunky Google Sans Flex family (exposed for custom TextStyles). */
 val GoogleSansFlexFontFamily: FontFamily by lazy {
-    flexFamily(FlexKey(opsz = 16, wdth = 112, rond = 80, shift = 40))
+    flexFamily(FlexKey(opsz = 16, wdth = 125, rond = 100, shift = 100))
 }
 
-/** Fully rounded Google Sans Flex, for softer explanatory copy. */
+/** Fully rounded chunky Google Sans Flex, for explanatory copy. */
 val GoogleSansFlexRoundedFontFamily: FontFamily by lazy {
-    flexFamily(FlexKey(opsz = 16, wdth = 110, rond = 100, shift = 0))
+    flexFamily(FlexKey(opsz = 16, wdth = 125, rond = 100, shift = 100))
 }
 
 // Vivid Material 3 Expressive brand palettes (emerald/teal primary + energetic coral-amber tertiary).
@@ -171,11 +171,13 @@ private fun buildExpressiveTypography(): Typography {
             letterSpacing = if (tighten > 0f) s.letterSpacing.tighten(tighten) else s.letterSpacing,
         )
     }
-    fun display(s: TextStyle, weight: FontWeight? = null) = chunky(s, wdth = 118, rond = 100, shift = 150, weight = weight, tighten = 0.6f)
-    fun headline(s: TextStyle, weight: FontWeight? = null) = chunky(s, wdth = 122, rond = 100, shift = 120, weight = weight, tighten = 0.3f)
-    fun title(s: TextStyle, weight: FontWeight? = null) = chunky(s, wdth = 120, rond = 100, shift = 100, weight = weight)
-    fun label(s: TextStyle, weight: FontWeight? = null) = chunky(s, wdth = 116, rond = 100, shift = 80, weight = weight)
-    fun body(s: TextStyle) = chunky(s, wdth = 106, rond = 40, shift = 0)
+    // Match expressive-weather's Chunky formula across every role: wdth 118 on display,
+    // wdth 125 + ROND 100 + +100 weight shift on headlines, titles, labels, and body text.
+    fun display(s: TextStyle, weight: FontWeight? = null) = chunky(s, wdth = 118, rond = 100, shift = 120, weight = weight, tighten = 0.5f)
+    fun headline(s: TextStyle, weight: FontWeight? = null) = chunky(s, wdth = 125, rond = 100, shift = 100, weight = weight, tighten = 0.3f)
+    fun title(s: TextStyle, weight: FontWeight? = null) = chunky(s, wdth = 125, rond = 100, shift = 100, weight = weight)
+    fun label(s: TextStyle, weight: FontWeight? = null) = chunky(s, wdth = 125, rond = 100, shift = 100, weight = weight)
+    fun body(s: TextStyle) = chunky(s, wdth = 125, rond = 100, shift = 100)
 
     return Typography(
         displayLarge = display(t.displayLarge),

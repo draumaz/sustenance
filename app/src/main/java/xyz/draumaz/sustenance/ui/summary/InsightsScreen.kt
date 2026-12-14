@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package xyz.draumaz.sustenance.ui.summary
 
 import androidx.compose.animation.AnimatedVisibility
@@ -165,7 +167,7 @@ fun InsightsScreen(
                         )
                         Text(
                             text = stringResource(R.string.summary_title),
-                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 25.sp),
+                            style = MaterialTheme.typography.titleLargeEmphasized.copy(fontSize = 26.sp),
                             fontWeight = FontWeight.Bold,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
