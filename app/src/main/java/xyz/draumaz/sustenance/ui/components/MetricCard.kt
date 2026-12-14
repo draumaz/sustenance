@@ -1,4 +1,8 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package xyz.draumaz.sustenance.ui.components
+
+import androidx.compose.material3.toShape
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedContent
@@ -97,12 +101,12 @@ fun MetricCard(
             view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             onClick()
         },
-        modifier = modifier.metricFlyIn(summary.metric, RoundedCornerShape(16.dp)).height(48.dp).fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        modifier = modifier.metricFlyIn(summary.metric, RoundedCornerShape(20.dp)).height(50.dp).fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
         color = containerColor,
         border = selectionBorder(selected),
     ) {
-        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))) {
+        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp))) {
             if (showProgress && animatedProgress > 0.001f) {
                 Box(
                     Modifier
@@ -140,11 +144,12 @@ fun MetricItemContent(
         modifier.fillMaxSize().padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val iconShape = ExpressiveShapes.forKey(summary.metric.name).toShape()
         Box(
             Modifier
-                .size(if (isCompact) 28.dp else 36.dp)
-                .clip(CircleShape)
-                .background(if (hasFill) Color.Black.copy(alpha = 0.25f) else accent.copy(alpha = 0.2f)),
+                .size(if (isCompact) 30.dp else 38.dp)
+                .clip(iconShape)
+                .background(if (hasFill) Color.Black.copy(alpha = 0.25f) else accent.copy(alpha = 0.22f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

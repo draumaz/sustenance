@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package xyz.draumaz.sustenance.ui.dashboard
 
 import android.view.HapticFeedbackConstants
@@ -322,7 +324,7 @@ fun DashboardScreen(
                             )
                             Text(
                                 text = stringResource(R.string.app_name),
-                                style = MaterialTheme.typography.titleLarge.copy(fontSize = 25.sp),
+                                style = MaterialTheme.typography.titleLargeEmphasized.copy(fontSize = 26.sp),
                                 fontWeight = FontWeight.Bold,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
@@ -552,7 +554,7 @@ private fun MetricSection(
     // Frosted glass on Android 17 QPR2, the navigation pill's material: a wash of the section's
     // usual container colour over a blur of whatever is behind it. The shadow goes, as the
     // pill's does, since it would smudge through a see-through card.
-    val shape = RoundedCornerShape(28.dp)
+    val shape = RoundedCornerShape(32.dp)
     val container = MaterialTheme.colorScheme.surfaceContainerHigh
     Surface(
         modifier = modifier

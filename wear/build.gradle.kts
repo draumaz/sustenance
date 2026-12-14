@@ -31,8 +31,8 @@ android {
         minSdk = 30
         targetSdk = 36
         // Keep in step with :app's version when releasing.
-        versionCode = 16
-        versionName = "1.9.6"
+        versionCode = 17
+        versionName = "1.9.7"
     }
 
     androidResources {
