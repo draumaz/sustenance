@@ -1,0 +1,1 @@
+* Food photo analysis now uses Today's morphing pull-to-refresh loading indicator, scaled up

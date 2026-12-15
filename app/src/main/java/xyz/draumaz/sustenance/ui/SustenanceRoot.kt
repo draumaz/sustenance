@@ -54,6 +54,7 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -97,7 +98,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.tween
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -120,7 +120,7 @@ import xyz.draumaz.sustenance.ui.components.BingeCheckDialog
 import xyz.draumaz.sustenance.ui.components.ExpressiveNavigationBar
 import xyz.draumaz.sustenance.ui.components.CameraPreview
 import xyz.draumaz.sustenance.ui.components.PredictiveBackState
-import xyz.draumaz.sustenance.ui.components.ScallopedLoadingAnimation
+import xyz.draumaz.sustenance.ui.components.MorphingLoadingIndicator
 import xyz.draumaz.sustenance.ui.dashboard.DashboardScreen
 import xyz.draumaz.sustenance.ui.detail.DetailScreen
 import xyz.draumaz.sustenance.ui.onboarding.GoalSetupScreen
@@ -1065,11 +1065,8 @@ private fun MainNav(
                         label = "camera_to_analyzing"
                     ) { analyzing ->
                         if (analyzing) {
-                            ScallopedLoadingAnimation(
-                                size = DpSize(
-                                    200.dp,
-                                    200.dp
-                                )
+                            MorphingLoadingIndicator(
+                                modifier = Modifier.size(200.dp),
                             )
                         } else {
                             Box {
