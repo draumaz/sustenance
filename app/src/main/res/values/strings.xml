@@ -183,7 +183,10 @@
     <string name="ai_picker_price_loading">Resolving price…</string>
     <string name="ai_picker_price_unavailable">Price unavailable</string>
     <string name="ai_picker_price_per_million">per 1M tokens</string>
-    <string name="ai_picker_count">%1$d models</string>
+    <plurals name="ai_picker_count">
+        <item quantity="one">%1$d model</item>
+        <item quantity="other">%1$d models</item>
+    </plurals>
     <string name="ai_picker_suggestions">Suggestions</string>
     <string name="ai_picker_sort_popular">Popular</string>
     <string name="ai_picker_sort_free">Free</string>
@@ -305,4 +308,5 @@
     <string name="about_credit_prefix">"Sustenance is based on "</string>
     <string name="about_credit_heartwood">Heartwood</string>
     <string name="about_credit_suffix">, a Health Connect viewer by Eason Huang.\n\nThe majority of new code was written with the help of Gemini, and refined for release with Claude.</string>
+    <string name="support_kofi_button">Support on Ko-fi</string>
 </resources>

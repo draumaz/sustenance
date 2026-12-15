@@ -236,8 +236,8 @@ fun SustenanceRoot(
     val hasBackground = granted?.contains(HealthConnectManager.PERMISSION_READ_IN_BACKGROUND) == true
 
     // Null until DataStore answers, so a pending goal step never flashes the dashboard first.
-    val goalSetupPending by settingsRepo.goalSetupPending.collectAsState<Boolean, Boolean?>(initial = null)
-    val currentGoals by goalsRepo.goals.collectAsState(initial = null)
+    val goalSetupPending by settingsRepo.goalSetupPending.collectAsStateWithLifecycle(initialValue = null)
+    val currentGoals by goalsRepo.goals.collectAsStateWithLifecycle(initialValue = null)
     val goalsToEdit = currentGoals
 
     // Setup is one continuous flow: after data is granted, immediately chain the background +
@@ -299,7 +299,7 @@ fun SustenanceRoot(
         // Last step of setup: set goals before the dashboard ever loads.
         goalSetupPending == true -> if (goalsToEdit == null) LoadingScreen() else GoalSetupScreen(
             initial = goalsToEdit,
-            netCarbMode = settingsRepo.ketoMode.collectAsState(initial = false).value,
+            netCarbMode = settingsRepo.ketoMode.collectAsStateWithLifecycle(initialValue = false).value,
             onSave = { values ->
                 scope.launch {
                     goalsRepo.setGoals(values)
@@ -388,22 +388,22 @@ private fun MainNav(
     var historyQuery by remember { mutableStateOf("") }
     var pendingNutrients by remember { mutableStateOf<FoodNutrients?>(null) }
 
-    val goals by goalsRepo.goals.collectAsState(initial = emptyMap())
-    val judgementalMode by settingsRepo.judgementalMode.collectAsState(initial = false)
-    val bingeCheckEnabled by settingsRepo.bingeCheckEnabled.collectAsState(initial = false)
-    val alwaysBatch by settingsRepo.alwaysBatch.collectAsState(initial = true)
+    val goals by goalsRepo.goals.collectAsStateWithLifecycle(initialValue = emptyMap())
+    val judgementalMode by settingsRepo.judgementalMode.collectAsStateWithLifecycle(initialValue = false)
+    val bingeCheckEnabled by settingsRepo.bingeCheckEnabled.collectAsStateWithLifecycle(initialValue = false)
+    val alwaysBatch by settingsRepo.alwaysBatch.collectAsStateWithLifecycle(initialValue = true)
     var bingeCheck by remember { mutableStateOf<BingeCheck?>(null) }
-    val gramIncrementEnabled by settingsRepo.gramIncrementEnabled.collectAsState(initial = false)
-    val gramIncrement by settingsRepo.gramIncrement.collectAsState(initial = null)
-    val ketoMode by settingsRepo.ketoMode.collectAsState(initial = false)
+    val gramIncrementEnabled by settingsRepo.gramIncrementEnabled.collectAsStateWithLifecycle(initialValue = false)
+    val gramIncrement by settingsRepo.gramIncrement.collectAsStateWithLifecycle(initialValue = null)
+    val ketoMode by settingsRepo.ketoMode.collectAsStateWithLifecycle(initialValue = false)
 
     // Strict fasting: while the clock sits inside the configured window, every logging path
     // below is blocked (see blockedByStrictFasting) and the Log button hides as if photo
     // logging were off. Re-checked on a tick so the button appears and disappears on its own
     // as the window opens and closes, even while the app sits on Today.
-    val strictFastingEnabled by settingsRepo.strictFastingEnabled.collectAsState(initial = false)
-    val strictFastingStart by settingsRepo.strictFastingStart.collectAsState(initial = "")
-    val strictFastingStop by settingsRepo.strictFastingStop.collectAsState(initial = "")
+    val strictFastingEnabled by settingsRepo.strictFastingEnabled.collectAsStateWithLifecycle(initialValue = false)
+    val strictFastingStart by settingsRepo.strictFastingStart.collectAsStateWithLifecycle(initialValue = "")
+    val strictFastingStop by settingsRepo.strictFastingStop.collectAsStateWithLifecycle(initialValue = "")
     var strictNow by remember { mutableStateOf(java.time.LocalTime.now()) }
     LaunchedEffect(strictFastingEnabled) {
         if (!strictFastingEnabled) return@LaunchedEffect
@@ -543,37 +543,47 @@ private fun MainNav(
      */
     suspend fun analyzePhotos(photos: List<Bitmap>) {
         val analyzer = AiAnalyzers.forProvider(aiProviderId, apiKey.trim(), aiModel.trim())
+        // Batch photos live in capturedBitmaps (recycled by resetCamera, kept alive across a
+        // failed analysis for retry); a lone shot is owned by this call and recycled below.
+        val localPhotos = photos.filter { it !in capturedBitmaps }
         if (analyzer == null) {
             Toast.makeText(currentContext, R.string.api_key_missing, Toast.LENGTH_SHORT).show()
             isAnalyzing = false
             isCapturing = false
             analysisJob = null
+            localPhotos.forEach { if (!it.isRecycled) it.recycle() }
             return
         }
         isAnalyzing = true
-        val result = analyzer.analyzeFoodImages(photos, batchInfoText)
-        isAnalyzing = false
-        isCapturing = false
-        analysisJob = null
-        result
-            .onSuccess { nutrients ->
-                resetCamera()
-                pendingNutrients = nutrients
-            }
-            .onFailure { error ->
-                val message = error.localizedMessage.orEmpty()
-                val toastMsg = when {
-                    error is GeminiQuotaException -> appContext.getString(R.string.gemini_quota_reached)
-                    error is ProviderQuotaException -> appContext.getString(R.string.provider_quota_reached)
-                    message.isBlank() || message.contains("No response", ignoreCase = true) ->
-                        appContext.getString(
-                            if (aiProviderId == AiProviders.PROVIDER_GEMINI) R.string.no_response_from_gemini
-                            else R.string.ai_no_response,
-                        )
-                    else -> appContext.getString(R.string.analysis_failed, message)
+        try {
+            val result = analyzer.analyzeFoodImages(photos, batchInfoText)
+            isAnalyzing = false
+            isCapturing = false
+            analysisJob = null
+            result
+                .onSuccess { nutrients ->
+                    resetCamera()
+                    pendingNutrients = nutrients
                 }
-                Toast.makeText(currentContext, toastMsg, Toast.LENGTH_LONG).show()
-            }
+                .onFailure { error ->
+                    val message = error.localizedMessage.orEmpty()
+                    val toastMsg = when {
+                        error is GeminiQuotaException -> appContext.getString(R.string.gemini_quota_reached)
+                        error is ProviderQuotaException -> appContext.getString(R.string.provider_quota_reached)
+                        message.isBlank() || message.contains("No response", ignoreCase = true) ->
+                            appContext.getString(
+                                if (aiProviderId == AiProviders.PROVIDER_GEMINI) R.string.no_response_from_gemini
+                                else R.string.ai_no_response,
+                            )
+                        else -> appContext.getString(R.string.analysis_failed, message)
+                    }
+                    Toast.makeText(currentContext, toastMsg, Toast.LENGTH_LONG).show()
+                }
+        } finally {
+            // Runs on success, failure and cancellation alike; CancellationException still
+            // propagates (finally does not swallow it). Batch photos are filtered out above.
+            localPhotos.forEach { if (!it.isRecycled) it.recycle() }
+        }
     }
 
     /**
@@ -912,7 +922,7 @@ private fun MainNav(
                     popExitTransition = popExitBack,
                 ) {
                     ScreenCard {
-                        val goals by goalsRepo.goals.collectAsState(initial = null)
+                        val goals by goalsRepo.goals.collectAsStateWithLifecycle(initialValue = null)
                         goals?.let { initial ->
                             GoalSetupScreen(
                                 initial = initial,

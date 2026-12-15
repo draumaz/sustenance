@@ -183,7 +183,12 @@
     <string name="ai_picker_price_loading">Запрашиваем цену…</string>
     <string name="ai_picker_price_unavailable">Цена недоступна</string>
     <string name="ai_picker_price_per_million">за 1 млн токенов</string>
-    <string name="ai_picker_count">Моделей: %1$d</string>
+    <plurals name="ai_picker_count">
+        <item quantity="one">%1$d модель</item>
+        <item quantity="few">%1$d модели</item>
+        <item quantity="many">%1$d моделей</item>
+        <item quantity="other">%1$d моделей</item>
+    </plurals>
     <string name="ai_picker_suggestions">Рекомендации</string>
     <string name="ai_picker_sort_popular">Популярные</string>
     <string name="ai_picker_sort_free">Бесплатные</string>
@@ -307,4 +312,5 @@
     <string name="about_credit_prefix">"Sustenance основано на "</string>
     <string name="about_credit_heartwood">Heartwood</string>
     <string name="about_credit_suffix">, приложении для просмотра данных Health Connect от Eason Huang.\n\nБольшая часть нового кода была написана с помощью Gemini и доработана к выпуску с помощью Claude.</string>
+    <string name="support_kofi_button">Поддержать на Ko-fi</string>
 </resources>

@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import xyz.draumaz.sustenance.R
 import android.graphics.Bitmap
+import android.util.Log
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.CameraSelector
@@ -108,6 +109,8 @@ fun CameraPreview(
 
     DisposableEffect(Unit) {
         onDispose {
+            frozenBitmap?.recycle()
+            frozenBitmap = null
             try {
                 cameraProviderFuture.get().unbindAll()
             } catch (e: Exception) {
@@ -139,7 +142,9 @@ fun CameraPreview(
 
     LaunchedEffect(isCapturing) {
         if (isCapturing) {
+            val previousFrozen = frozenBitmap
             frozenBitmap = previewView.bitmap
+            if (previousFrozen != null && previousFrozen !== frozenBitmap) previousFrozen.recycle()
             imageCapture.takePicture(
                 ContextCompat.getMainExecutor(context),
                 object : ImageCapture.OnImageCapturedCallback() {
@@ -148,7 +153,9 @@ fun CameraPreview(
                     }
 
                     override fun onError(exception: ImageCaptureException) {
+                        val clearedFrozen = frozenBitmap
                         frozenBitmap = null
+                        clearedFrozen?.recycle()
                     }
                 }
             )
@@ -179,7 +186,9 @@ fun CameraPreview(
         } else {
             chompScaleX.snapTo(1f)
             chompScaleY.snapTo(1f)
+            val clearedFrozen = frozenBitmap
             frozenBitmap = null
+            clearedFrozen?.recycle()
         }
     }
 
@@ -226,7 +235,7 @@ fun CameraPreview(
                                 imageCapture
                             )
                         } catch (e: Exception) {
-                            // Handle camera binding failure
+                            Log.e("CameraPreview", "Failed to bind camera", e)
                         }
                     }, executor)
                     previewView.apply {

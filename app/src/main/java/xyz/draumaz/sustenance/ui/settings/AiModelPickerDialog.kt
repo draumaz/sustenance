@@ -65,6 +65,7 @@ import xyz.draumaz.sustenance.util.AiModel
 import xyz.draumaz.sustenance.util.AiModelCatalog
 import xyz.draumaz.sustenance.util.AiModelSort
 import xyz.draumaz.sustenance.util.AiProviders
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 
 /**
@@ -202,7 +203,7 @@ fun AiModelPickerDialog(
 
             val count = (catalogState as? AiModelCatalogState.Loaded)?.models?.size
             Text(
-                text = count?.let { stringResource(R.string.ai_picker_count, it) }
+                text = count?.let { pluralStringResource(R.plurals.ai_picker_count, it, it) }
                     ?: stringResource(R.string.ai_picker_suggestions),
                 modifier = Modifier.padding(start = 24.dp, top = 4.dp, end = 24.dp),
                 color = MaterialTheme.colorScheme.onSurface,

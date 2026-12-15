@@ -100,7 +100,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -167,8 +167,8 @@ fun SettingsScreen(
     val appContext = context.applicationContext as xyz.draumaz.sustenance.SustenanceApp
     val scope = rememberCoroutineScope()
     val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(settingsRepo))
-    val dynamicColor by vm.dynamicColor.collectAsState()
-    val goalSetupDeferred by settingsRepo.goalSetupDeferred.collectAsState(initial = false)
+    val dynamicColor by vm.dynamicColor.collectAsStateWithLifecycle()
+    val goalSetupDeferred by settingsRepo.goalSetupDeferred.collectAsStateWithLifecycle(initialValue = false)
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     val listState = rememberLazyListState()
@@ -259,7 +259,7 @@ fun SettingsScreen(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
 
-            val ketoMode by vm.ketoMode.collectAsState()
+            val ketoMode by vm.ketoMode.collectAsStateWithLifecycle()
             ToggleRow(
                 icon = Icons.Rounded.Whatshot,
                 title = stringResource(R.string.keto_mode),
@@ -273,8 +273,8 @@ fun SettingsScreen(
     val loggingSection: @Composable () -> Unit = {
         SectionLabel(stringResource(R.string.section_logging))
         SettingsCard {
-            val gramIncrementEnabled by vm.gramIncrementEnabled.collectAsState()
-            val gramIncrement by vm.gramIncrement.collectAsState()
+            val gramIncrementEnabled by vm.gramIncrementEnabled.collectAsStateWithLifecycle()
+            val gramIncrement by vm.gramIncrement.collectAsStateWithLifecycle()
             var tempIncrement by remember { mutableStateOf<String?>(null) }
 
             ToggleRow(
@@ -315,7 +315,7 @@ fun SettingsScreen(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
 
-            val judgementalMode by vm.judgementalMode.collectAsState()
+            val judgementalMode by vm.judgementalMode.collectAsStateWithLifecycle()
             ToggleRow(
                 icon = Icons.Rounded.Psychology,
                 title = stringResource(R.string.judgemental_mode),
@@ -326,7 +326,7 @@ fun SettingsScreen(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
 
-            val bingeCheckEnabled by vm.bingeCheckEnabled.collectAsState()
+            val bingeCheckEnabled by vm.bingeCheckEnabled.collectAsStateWithLifecycle()
             ToggleRow(
                 icon = Icons.Rounded.Spa,
                 title = stringResource(R.string.binge_check),
@@ -340,7 +340,7 @@ fun SettingsScreen(
     val fastingSection: @Composable () -> Unit = {
         SectionLabel(stringResource(R.string.section_fasting))
         SettingsCard {
-            val lastLogTimerEnabled by vm.lastLogTimerEnabled.collectAsState()
+            val lastLogTimerEnabled by vm.lastLogTimerEnabled.collectAsStateWithLifecycle()
             ToggleRow(
                 icon = Icons.Rounded.History,
                 title = stringResource(R.string.show_last_log_timer),
@@ -350,7 +350,7 @@ fun SettingsScreen(
             )
 
             RevealedRows(visible = lastLogTimerEnabled) {
-                val fastingGoalHours by vm.fastingGoalHours.collectAsState()
+                val fastingGoalHours by vm.fastingGoalHours.collectAsStateWithLifecycle()
                 var tempGoal by remember { mutableStateOf<String?>(null) }
 
                 Row(
@@ -379,7 +379,7 @@ fun SettingsScreen(
                     Spacer(Modifier.size(8.dp))
                 }
 
-                val fastBreakingCalories by vm.fastBreakingCalories.collectAsState()
+                val fastBreakingCalories by vm.fastBreakingCalories.collectAsStateWithLifecycle()
                 // Local edits win over the stored value, so a save landing mid-typing can't reset the field.
                 var tempCalories by remember { mutableStateOf<String?>(null) }
 
@@ -411,9 +411,9 @@ fun SettingsScreen(
                 // Strict fasting: while the clock sits inside the window below, photo logging
                 // behaves as if it were disabled and re-logging a past food is blocked too
                 // (enforced in MainNav, which owns every logging entry point).
-                val strictFastingEnabled by vm.strictFastingEnabled.collectAsState()
-                val strictFastingStart by vm.strictFastingStart.collectAsState()
-                val strictFastingStop by vm.strictFastingStop.collectAsState()
+                val strictFastingEnabled by vm.strictFastingEnabled.collectAsStateWithLifecycle()
+                val strictFastingStart by vm.strictFastingStart.collectAsStateWithLifecycle()
+                val strictFastingStop by vm.strictFastingStop.collectAsStateWithLifecycle()
                 ToggleRow(
                     icon = Icons.Rounded.Lock,
                     title = stringResource(R.string.strict_fasting),
@@ -475,7 +475,7 @@ fun SettingsScreen(
                     }
                 }
 
-                val fastingNotificationsSetting by vm.fastingNotificationsEnabled.collectAsState()
+                val fastingNotificationsSetting by vm.fastingNotificationsEnabled.collectAsStateWithLifecycle()
                 // The setting alone can be on while Android blocks the app's notifications: settings
                 // come back from a backup but runtime grants don't, and the user can turn them off
                 // in system settings. The worker's notify() is then dropped silently, so the toggle
@@ -539,23 +539,23 @@ fun SettingsScreen(
     val aiSection: @Composable () -> Unit = {
         SectionLabel(stringResource(R.string.section_ai))
         SettingsCard {
-            val apiKeyEnabled by vm.apiKeyEnabled.collectAsState()
-            val aiProviderId by vm.aiProvider.collectAsState()
+            val apiKeyEnabled by vm.apiKeyEnabled.collectAsStateWithLifecycle()
+            val aiProviderId by vm.aiProvider.collectAsStateWithLifecycle()
             // Key, model and verification status all belong to the selected provider; every
             // flow below is re-collected when the provider changes.
             // Remembered per provider: the flows are cold DataStore reads, and a fresh instance
             // each recomposition would restart their collection.
-            val apiKey by remember(aiProviderId) { vm.apiKeyFor(aiProviderId) }.collectAsState(initial = "")
-            val aiModel by remember(aiProviderId) { vm.modelFor(aiProviderId) }.collectAsState(initial = "")
+            val apiKey by remember(aiProviderId) { vm.apiKeyFor(aiProviderId) }.collectAsStateWithLifecycle(initialValue = "")
+            val aiModel by remember(aiProviderId) { vm.modelFor(aiProviderId) }.collectAsStateWithLifecycle(initialValue = "")
             // Local edits win over the stored values, so a save landing mid-typing can't reset the field.
             var editedApiKey by remember(aiProviderId) { mutableStateOf<String?>(null) }
             val tempApiKey = editedApiKey ?: apiKey
-            val apiKeyVerificationStatus by remember(aiProviderId) { vm.apiKeyVerificationStatusFor(aiProviderId) }.collectAsState(initial = VerificationStatus.IDLE)
+            val apiKeyVerificationStatus by remember(aiProviderId) { vm.apiKeyVerificationStatusFor(aiProviderId) }.collectAsStateWithLifecycle(initialValue = VerificationStatus.IDLE)
             var isApiKeyVerifying by remember { mutableStateOf(false) }
 
             var editedModel by remember(aiProviderId) { mutableStateOf<String?>(null) }
             val tempModel = editedModel ?: aiModel
-            val modelVerificationStatus by remember(aiProviderId) { vm.modelVerificationStatusFor(aiProviderId) }.collectAsState(initial = VerificationStatus.IDLE)
+            val modelVerificationStatus by remember(aiProviderId) { vm.modelVerificationStatusFor(aiProviderId) }.collectAsStateWithLifecycle(initialValue = VerificationStatus.IDLE)
             var isModelVerifying by remember { mutableStateOf(false) }
             var showModelPicker by remember { mutableStateOf(false) }
             var providerMenuExpanded by remember { mutableStateOf(false) }
@@ -770,7 +770,7 @@ fun SettingsScreen(
                     Spacer(Modifier.size(8.dp))
                 }
 
-                val alwaysBatch by vm.alwaysBatch.collectAsState()
+                val alwaysBatch by vm.alwaysBatch.collectAsStateWithLifecycle()
                 ToggleRow(
                     icon = Icons.Rounded.BurstMode,
                     title = stringResource(R.string.always_batch),
@@ -875,7 +875,7 @@ fun SettingsScreen(
             }) {
                 Icon(Icons.Rounded.Favorite, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
                 Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                Text("Support on Ko-fi")
+                Text(stringResource(R.string.support_kofi_button))
             }
         }
     }
