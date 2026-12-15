@@ -11,8 +11,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -21,7 +22,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
@@ -40,10 +40,12 @@ object ExpressiveSprings {
 /**
  * Pill shown at the bottom of the dashboard while the user pulls up to view the previous day.
  *
- * It rises and scales in with [progressProvider] (0..1, read in the draw phase only), fills a
- * determinate progress ring, and switches to the primary color role with a springy pop once the
- * pull is far enough to commit on release.
+ * It rises and scales in with [progressProvider] (0..1, read in the draw phase only), drives
+ * Kestrel's morphing expressive loading indicator (the shape `PullToRefreshDefaults` shows)
+ * with that same pull progress, and switches to the primary color role with a springy pop once
+ * the pull is far enough to commit on release.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PreviousDayPullIndicator(
     label: String,
@@ -85,18 +87,20 @@ fun PreviousDayPullIndicator(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(
-                    progress = { progressProvider() },
+                // Kestrel's pull-to-refresh spinner: the morphing expressive shape, its
+                // rotation/morph driven by the pull distance instead of a refresh cycle.
+                // The arrow is knocked out in the container colour so it stays readable as
+                // the shape fills in behind it (a stroked ring needed no such contrast).
+                LoadingIndicator(
+                    progress = progressProvider,
                     modifier = Modifier.size(32.dp),
                     color = contentColor,
-                    trackColor = contentColor.copy(alpha = 0.24f),
-                    strokeWidth = 3.dp,
-                    strokeCap = StrokeCap.Round,
                 )
                 Icon(
                     imageVector = Icons.Rounded.ArrowUpward,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
+                    tint = containerColor,
                 )
             }
             Text(text = label, style = MaterialTheme.typography.labelLarge)
