@@ -44,6 +44,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -53,6 +54,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,7 +75,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.DpSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.res.stringResource
@@ -90,7 +91,6 @@ import xyz.draumaz.sustenance.ui.components.GlassSupported
 import xyz.draumaz.sustenance.ui.components.glassIfSupported
 import xyz.draumaz.sustenance.ui.components.glassOr
 import xyz.draumaz.sustenance.ui.components.ReadableGutter
-import xyz.draumaz.sustenance.ui.components.ScallopedLoadingAnimation
 import xyz.draumaz.sustenance.ui.components.ExpressiveSprings
 import xyz.draumaz.sustenance.ui.components.PreviousDayPullIndicator
 import java.time.LocalDate
@@ -117,7 +117,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.SizeTransform
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun DashboardScreen(
     manager: HealthConnectManager,
@@ -347,24 +347,16 @@ fun DashboardScreen(
                 },
                 state = pullToRefreshState,
                 indicator = {
-                    Box(
+                    // Kestrel's pull-to-refresh indicator: the morphing expressive loading
+                    // shape on its tonal container, positioned by the shared pull state.
+                    PullToRefreshDefaults.LoadingIndicator(
+                        state = pullToRefreshState,
+                        isRefreshing = refreshing,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .padding(top = inner.calculateTopPadding() + 12.dp)
-                            .zIndex(2f)
-                            .graphicsLayer {
-                                val pullProgress = pullToRefreshState.distanceFraction.coerceIn(0f, 1f)
-                                translationY = (pullProgress * 40.dp.toPx()) - 35.dp.toPx()
-                                alpha = pullProgress
-                                scaleX = 0.5f + (pullProgress * 0.5f)
-                                scaleY = 0.5f + (pullProgress * 0.5f)
-                            }
-                    ) {
-                        ScallopedLoadingAnimation(
-                            size = DpSize(50.dp, 50.dp),
-                            bumpsCount = 3f,
-                        )
-                    }
+                            .zIndex(2f),
+                    )
                 },
                 modifier = Modifier.fillMaxSize()
             ) {
