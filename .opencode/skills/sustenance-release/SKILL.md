@@ -1,8 +1,9 @@
-# Skills
+---
+name: sustenance-release
+description: Build signed R8 release APKs for Sustenance's phone and Wear OS apps, publish a GitHub Release with notes comparing changes since the previous version, and install and verify the release on the developer's Pixel phone and Pixel Watch. Use when cutting/publishing a new version, building release APKs, or installing R8 builds on the Pixel devices.
+---
 
-Reusable workflows for agents working in this repository.
-
-## Publish a release and install R8 builds on Pixel + Pixel Watch
+# Sustenance Release
 
 Build signed, R8-minified release APKs for both modules, publish a GitHub Release with merged notes comparing changes since the previous release, and install the release on the developer's phone and watch.
 
