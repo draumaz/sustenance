@@ -2,6 +2,7 @@
 
 package xyz.draumaz.sustenance.ui.theme
 
+import android.app.WallpaperManager
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.AnimationSpec
@@ -36,7 +37,14 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
+import com.materialkolor.dynamiccolor.ColorSpec
+import com.materialkolor.hct.Hct
+import com.materialkolor.palettes.TonalPalette
+import com.materialkolor.scheme.DynamicScheme
+import com.materialkolor.scheme.SchemeExpressive
 import xyz.draumaz.sustenance.R
+import kotlin.math.max
+import kotlin.math.min
 
 private data class FlexKey(val opsz: Int, val wdth: Int, val rond: Int, val shift: Int)
 private val flexCache = HashMap<FlexKey, FontFamily>()
@@ -133,6 +141,89 @@ private val BrandLight = lightColorScheme(
     outline = Color(0xFF6C7C75),
     outlineVariant = Color(0xFFBCCBC4),
 )
+
+private fun Color.toArgbInt(): Int =
+    ((alpha * 255).toInt() shl 24) or ((red * 255).toInt() shl 16) or
+        ((green * 255).toInt() shl 8) or (blue * 255).toInt()
+
+/**
+ * Kestrel-style scheme from a seed: the 2025 expressive scheme with vivid chroma preservation,
+ * so saturated wallpaper colours stay bold and punchy instead of washing out.
+ *
+ * [deepenForWallpaper] pulls the neutral palettes toward the wallpaper hue and toward ink in
+ * dark mode, so dynamic surfaces sit deep and inky rather than pale grey.
+ */
+private fun schemeFromSeed(seed: Color, dark: Boolean, deepenForWallpaper: Boolean): ColorScheme {
+    val hct = Hct.fromInt(seed.toArgbInt())
+    val spec = ColorSpec.SpecVersion.SPEC_2025
+    val base = SchemeExpressive(hct, dark, 0.0, spec)
+    val boostedChroma = if (hct.chroma < 12.0) hct.chroma + 6.0 else max(54.0, min(hct.chroma, 76.0))
+    val s = DynamicScheme(
+        sourceColorHct = hct,
+        variant = base.variant,
+        isDark = dark,
+        contrastLevel = 0.0,
+        primaryPalette = TonalPalette.fromHueAndChroma(base.primaryPalette.hue, boostedChroma),
+        secondaryPalette = base.secondaryPalette,
+        tertiaryPalette = base.tertiaryPalette,
+        neutralPalette = if (deepenForWallpaper) {
+            TonalPalette.fromHueAndChroma(hct.hue, 8.0)
+        } else base.neutralPalette,
+        neutralVariantPalette = if (deepenForWallpaper) {
+            TonalPalette.fromHueAndChroma(hct.hue, 16.0)
+        } else base.neutralVariantPalette,
+        platform = DynamicScheme.Platform.PHONE,
+        specVersion = spec,
+        errorPalette = base.errorPalette,
+    )
+    fun c(argb: Int) = Color(argb)
+    val built = ColorScheme(
+        primary = c(s.primary), onPrimary = c(s.onPrimary),
+        primaryContainer = c(s.primaryContainer), onPrimaryContainer = c(s.onPrimaryContainer),
+        inversePrimary = c(s.inversePrimary),
+        secondary = c(s.secondary), onSecondary = c(s.onSecondary),
+        secondaryContainer = c(s.secondaryContainer), onSecondaryContainer = c(s.onSecondaryContainer),
+        tertiary = c(s.tertiary), onTertiary = c(s.onTertiary),
+        tertiaryContainer = c(s.tertiaryContainer), onTertiaryContainer = c(s.onTertiaryContainer),
+        background = c(s.background), onBackground = c(s.onBackground),
+        surface = c(s.surface), onSurface = c(s.onSurface),
+        surfaceVariant = c(s.surfaceVariant), onSurfaceVariant = c(s.onSurfaceVariant),
+        surfaceTint = c(s.primary),
+        inverseSurface = c(s.inverseSurface), inverseOnSurface = c(s.inverseOnSurface),
+        error = c(s.error), onError = c(s.onError),
+        errorContainer = c(s.errorContainer), onErrorContainer = c(s.onErrorContainer),
+        outline = c(s.outline), outlineVariant = c(s.outlineVariant),
+        scrim = c(s.scrim),
+        surfaceBright = c(s.surfaceBright), surfaceDim = c(s.surfaceDim),
+        surfaceContainer = c(s.surfaceContainer), surfaceContainerHigh = c(s.surfaceContainerHigh),
+        surfaceContainerHighest = c(s.surfaceContainerHighest),
+        surfaceContainerLow = c(s.surfaceContainerLow),
+        surfaceContainerLowest = c(s.surfaceContainerLowest),
+        primaryFixed = c(s.primaryFixed), primaryFixedDim = c(s.primaryFixedDim),
+        onPrimaryFixed = c(s.onPrimaryFixed), onPrimaryFixedVariant = c(s.onPrimaryFixedVariant),
+        secondaryFixed = c(s.secondaryFixed), secondaryFixedDim = c(s.secondaryFixedDim),
+        onSecondaryFixed = c(s.onSecondaryFixed), onSecondaryFixedVariant = c(s.onSecondaryFixedVariant),
+        tertiaryFixed = c(s.tertiaryFixed), tertiaryFixedDim = c(s.tertiaryFixedDim),
+        onTertiaryFixed = c(s.onTertiaryFixed), onTertiaryFixedVariant = c(s.onTertiaryFixedVariant),
+    )
+    val inked = if (dark && deepenForWallpaper) {
+        // Deepen the dark neutrals toward ink: near-black background, stepped containers,
+        // brighter outlines so cards stay legible against the darkness.
+        built.copy(
+            background = Color(0xFF0B0E13),
+            surface = Color(0xFF0B0E13),
+            surfaceDim = Color(0xFF0B0E13),
+            surfaceBright = Color(0xFF2E3B47),
+            surfaceContainerLowest = Color(0xFF05080B),
+            surfaceContainerLow = Color(0xFF12181F),
+            surfaceContainer = Color(0xFF161E26),
+            surfaceContainerHigh = Color(0xFF1F2833),
+            surfaceContainerHighest = Color(0xFF29333F),
+            outline = Color(0xFF8B99A8),
+        )
+    } else built
+    return if (dark) inked.unbrown() else inked
+}
 
 /**
  * Dark orange/amber containers read as brown. Swap warm dark containers for their bright
@@ -290,13 +381,28 @@ fun SustenanceTheme(
 ) {
     val context = LocalContext.current
     val target = remember(darkTheme, dynamicColor) {
-        val base = when {
-            dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            darkTheme -> BrandDark
-            else -> BrandLight
+        // Wallpaper-derived (Monet) palettes run through the scheme generator so their neutrals
+        // follow the wallpaper hue; dark wallpaper schemes are then inked toward near-black.
+        // Without dynamic color the brand palettes stay exactly as authored.
+        if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val wallpaper: Int? = runCatching {
+                WallpaperManager.getInstance(context)
+                    .getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
+                    ?.primaryColor
+                    ?.toArgb()
+            }.getOrNull()
+            if (wallpaper != null) {
+                schemeFromSeed(Color(wallpaper), darkTheme, deepenForWallpaper = true)
+            } else if (darkTheme) {
+                dynamicDarkColorScheme(context).unbrown()
+            } else {
+                dynamicLightColorScheme(context)
+            }
+        } else if (darkTheme) {
+            BrandDark.unbrown()
+        } else {
+            BrandLight
         }
-        if (darkTheme) base.unbrown() else base
     }
     val colors = animateColorScheme(target)
     val typography = remember { buildExpressiveTypography() }

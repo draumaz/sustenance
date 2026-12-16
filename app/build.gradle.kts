@@ -113,6 +113,7 @@ dependencies {
     implementation(libs.androidx.ui.graphics)
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
+    implementation(libs.material.color.utilities)
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.androidx.navigation.compose)
     // Folds and hinges, so the two-pane layout splits at the crease rather than across it.
