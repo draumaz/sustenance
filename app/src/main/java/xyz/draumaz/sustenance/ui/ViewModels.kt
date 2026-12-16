@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import xyz.draumaz.sustenance.data.BingeCheckMode
 import xyz.draumaz.sustenance.data.FastingStretch
 import xyz.draumaz.sustenance.data.GoalsRepository
 import xyz.draumaz.sustenance.data.HealthConnectManager
@@ -274,7 +275,7 @@ class SettingsViewModel(
     val ketoMode = repository.ketoMode.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val lastLogTimerEnabled = repository.lastLogTimerEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val judgementalMode = repository.judgementalMode.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-    val bingeCheckEnabled = repository.bingeCheckEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    val bingeCheckMode = repository.bingeCheckMode.stateIn(viewModelScope, SharingStarted.Eagerly, BingeCheckMode.GENTLE)
     val alwaysBatch = repository.alwaysBatch.stateIn(viewModelScope, SharingStarted.Eagerly, true)
     val gramIncrementEnabled = repository.gramIncrementEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val gramIncrement = repository.gramIncrement.stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -341,8 +342,8 @@ class SettingsViewModel(
         viewModelScope.launch { repository.setJudgementalMode(enabled) }
     }
 
-    fun setBingeCheckEnabled(enabled: Boolean) {
-        viewModelScope.launch { repository.setBingeCheckEnabled(enabled) }
+    fun setBingeCheckMode(mode: BingeCheckMode) {
+        viewModelScope.launch { repository.setBingeCheckMode(mode) }
     }
 
     fun setAlwaysBatch(enabled: Boolean) {

@@ -109,6 +109,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import xyz.draumaz.sustenance.R
+import xyz.draumaz.sustenance.data.BingeCheckMode
 import xyz.draumaz.sustenance.data.GoalsRepository
 import xyz.draumaz.sustenance.data.HealthConnectManager
 import xyz.draumaz.sustenance.data.Metric
@@ -390,7 +391,7 @@ private fun MainNav(
 
     val goals by goalsRepo.goals.collectAsStateWithLifecycle(initialValue = emptyMap())
     val judgementalMode by settingsRepo.judgementalMode.collectAsStateWithLifecycle(initialValue = false)
-    val bingeCheckEnabled by settingsRepo.bingeCheckEnabled.collectAsStateWithLifecycle(initialValue = false)
+    val bingeCheckMode by settingsRepo.bingeCheckMode.collectAsStateWithLifecycle(initialValue = BingeCheckMode.GENTLE)
     val alwaysBatch by settingsRepo.alwaysBatch.collectAsStateWithLifecycle(initialValue = true)
     var bingeCheck by remember { mutableStateOf<BingeCheck?>(null) }
     val gramIncrementEnabled by settingsRepo.gramIncrementEnabled.collectAsStateWithLifecycle(initialValue = false)
@@ -432,6 +433,34 @@ private fun MainNav(
             Toast.LENGTH_SHORT
         ).show()
         return true
+    }
+
+    fun showBingeStrictToast() {
+        Toast.makeText(
+            currentContext,
+            resources.getString(R.string.binge_check_strict_blocked),
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    /**
+     * Opens the nutrition review for [nutrients] unless strict fasting or strict binge check-ins
+     * block it. In strict mode a food already logged within [BINGE_CHECK_WINDOW] never reaches
+     * the review screen; it just shows the same short toast strict fasting uses.
+     */
+    fun tryOpenLogReview(nutrients: FoodNutrients) {
+        if (blockedByStrictFasting()) return
+        if (bingeCheckMode != BingeCheckMode.STRICT) {
+            pendingNutrients = nutrients
+            return
+        }
+        scope.launch {
+            if (manager.countLogsOf(nutrients.foodItem, Instant.now(), BINGE_CHECK_WINDOW) > 0) {
+                showBingeStrictToast()
+            } else {
+                pendingNutrients = nutrients
+            }
+        }
     }
 
     val currentTotals by produceState(initialValue = emptyMap<Metric, Float>(), goals, ketoMode, manager) {
@@ -562,8 +591,11 @@ private fun MainNav(
             analysisJob = null
             result
                 .onSuccess { nutrients ->
+                    // Check before resetCamera cancels this job, which would stop countLogsOf.
+                    val blocked = bingeCheckMode == BingeCheckMode.STRICT &&
+                        manager.countLogsOf(nutrients.foodItem, Instant.now(), BINGE_CHECK_WINDOW) > 0
                     resetCamera()
-                    pendingNutrients = nutrients
+                    if (blocked) showBingeStrictToast() else pendingNutrients = nutrients
                 }
                 .onFailure { error ->
                     val message = error.localizedMessage.orEmpty()
@@ -817,7 +849,7 @@ private fun MainNav(
                         detail = {
                             MetricDetailPane(
                                 manager, goalsRepo, settingsRepo, selectedMetric, dashboardDateOffset,
-                                onReLog = { if (!blockedByStrictFasting()) pendingNutrients = it },
+                                onReLog = { tryOpenLogReview(it) },
                                 onManagePermissions = onManagePermissions,
                                 // The pane follows the dashboard's day, so moving that moves both.
                                 onOpenDay = { requestedDay = it },
@@ -869,7 +901,7 @@ private fun MainNav(
                         detail = {
                             MetricDetailPane(
                                 manager, goalsRepo, settingsRepo, selectedMetric, dateOffset = 0,
-                                onReLog = { if (!blockedByStrictFasting()) pendingNutrients = it },
+                                onReLog = { tryOpenLogReview(it) },
                                 onManagePermissions = onManagePermissions,
                             )
                         },
@@ -975,7 +1007,7 @@ private fun MainNav(
                             settingsRepo = settingsRepo,
                             metric = metric,
                             dateOffset = if (offsetArg >= 0) offsetArg else dashboardDateOffset,
-                            onReLog = { if (!blockedByStrictFasting()) pendingNutrients = it },
+                            onReLog = { tryOpenLogReview(it) },
                             onManagePermissions = onManagePermissions,
                             // Swap this detail for the picked day's, and move the dashboard to
                             // that day too, so going back lands on the day being looked at.
@@ -1143,7 +1175,7 @@ private fun MainNav(
                     query = historyQuery,
                     predictiveBackProgress = if (isHistoryActive) pbState.progress else 0f,
                     onItemSelected = { item ->
-                        if (!blockedByStrictFasting()) pendingNutrients = item.nutrients
+                        tryOpenLogReview(item.nutrients)
                     },
                     onBack = { clearCapture() }
                 )
@@ -1166,11 +1198,16 @@ private fun MainNav(
                     netCarbs = ketoMode,
                     onLog = { nuts, count, timestamp ->
                         scope.launch {
-                            val priorLogs = if (bingeCheckEnabled) {
+                            val mode = bingeCheckMode
+                            val priorLogs = if (mode != BingeCheckMode.OFF) {
                                 manager.countLogsOf(nuts.foodItem, timestamp, BINGE_CHECK_WINDOW)
                             } else 0
                             if (priorLogs > 0) {
-                                bingeCheck = BingeCheck(nuts, count, timestamp, priorLogs)
+                                if (mode == BingeCheckMode.STRICT) {
+                                    showBingeStrictToast()
+                                } else {
+                                    bingeCheck = BingeCheck(nuts, count, timestamp, priorLogs)
+                                }
                             } else {
                                 logFood(nuts, count, timestamp)
                             }

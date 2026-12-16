@@ -115,7 +115,13 @@
     <string name="torch_on">Turn on flashlight</string>
     <string name="torch_off">Turn off flashlight</string>
     <string name="binge_check">Binge check-ins</string>
-    <string name="binge_check_summary">Gently check in if you log the same food again within an hour</string>
+    <string name="binge_check_summary">How to respond if you log the same food again within an hour</string>
+    <string name="binge_check_mode_off">Off</string>
+    <string name="binge_check_mode_off_summary">No check-in when you log the same food again.</string>
+    <string name="binge_check_mode_gentle">Gentle</string>
+    <string name="binge_check_mode_gentle_summary">Pause, offer to hold off, and hold to log anyway.</string>
+    <string name="binge_check_mode_strict">Strict</string>
+    <string name="binge_check_mode_strict_summary">Block the review when you logged the same food within an hour.</string>
     <string name="binge_check_title">Let\'s pause for a moment</string>
     <plurals name="binge_check_repeat">
         <item quantity="one">You\'ve already logged %1$s once in the last hour.</item>
@@ -124,6 +130,7 @@
     <string name="binge_check_no_judgement">There\'s no judgement here. Going back for the same food again and again can sometimes turn into a binge, and that usually comes from stress, tiredness, or not eating enough, not a lack of willpower.</string>
     <string name="binge_check_suggestion">Take a few slow breaths and ask yourself what you need right now. If you\'re hungry, a full, satisfying meal is a kind choice.</string>
     <string name="binge_check_reassurance">Whatever you decide, you\'re doing okay.</string>
+    <string name="binge_check_strict_blocked">Strict check-ins block logging this food again for an hour.</string>
     <string name="binge_check_hold_off">Hold off for now</string>
     <string name="binge_check_log">Hold to log it</string>
     <string name="show_last_log_timer">Fasting timer</string>
@@ -156,7 +163,7 @@
     <string name="invalid_model_name">Invalid model name</string>
     <string name="section_ai">Food logging AI</string>
     <string name="ai_provider">Provider</string>
-    <string name="provider_gemini">Gemini</string>
+    <string name="provider_gemini">Google AI Studio</string>
     <string name="provider_openrouter">OpenRouter</string>
     <string name="provider_openai">OpenAI</string>
     <string name="provider_anthropic">Anthropic</string>

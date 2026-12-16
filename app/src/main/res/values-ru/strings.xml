@@ -113,7 +113,13 @@
     <string name="torch_on">Включить фонарик</string>
     <string name="torch_off">Выключить фонарик</string>
     <string name="binge_check">Бережные напоминания</string>
-    <string name="binge_check_summary">Мягко спросить, как вы, если одна и та же еда записана снова в течение часа</string>
+    <string name="binge_check_summary">Как реагировать, если одна и та же еда записана снова в течение часа</string>
+    <string name="binge_check_mode_off">Выключено</string>
+    <string name="binge_check_mode_off_summary">Не напоминать при повторной записи той же еды.</string>
+    <string name="binge_check_mode_gentle">Мягко</string>
+    <string name="binge_check_mode_gentle_summary">Остановит, предложит воздержаться и удержать запись для продолжения.</string>
+    <string name="binge_check_mode_strict">Строго</string>
+    <string name="binge_check_mode_strict_summary">Не откроет экран записи, если та же еда была записана в течение часа.</string>
     <string name="binge_check_title">Давайте ненадолго остановимся</string>
     <plurals name="binge_check_repeat">
         <item quantity="one">Вы уже записали «%1$s» %2$d раз за последний час.</item>
@@ -124,6 +130,7 @@
     <string name="binge_check_no_judgement">Здесь нет никакого осуждения. Когда снова и снова возвращаешься к одной и той же еде, иногда это перерастает в приступ переедания. Обычно причина в стрессе, усталости или недоедании, а не в нехватке силы воли.</string>
     <string name="binge_check_suggestion">Сделайте несколько медленных вдохов и спросите себя, что вам сейчас нужно. Если вы голодны, полноценная сытная еда — это забота о себе.</string>
     <string name="binge_check_reassurance">Что бы вы ни решили, вы справляетесь.</string>
+    <string name="binge_check_strict_blocked">Строгие напоминания не позволяют снова записать эту еду в течение часа.</string>
     <string name="binge_check_hold_off">Пока не записывать</string>
     <string name="binge_check_log">Удержите, чтобы записать</string>
     <string name="show_last_log_timer">Таймер голодания</string>
@@ -156,7 +163,7 @@
     <string name="invalid_model_name">Недействительное имя модели</string>
     <string name="section_ai">ИИ для записи еды</string>
     <string name="ai_provider">Провайдер</string>
-    <string name="provider_gemini">Gemini</string>
+    <string name="provider_gemini">Google AI Studio</string>
     <string name="provider_openrouter">OpenRouter</string>
     <string name="provider_openai">OpenAI</string>
     <string name="provider_anthropic">Anthropic</string>

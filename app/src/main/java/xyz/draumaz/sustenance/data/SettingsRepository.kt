@@ -16,6 +16,18 @@ import kotlinx.coroutines.flow.map
 
 private val Context.settingsDataStore by preferencesDataStore(name = "sustenance_settings")
 
+/** How the app reacts when the same food is logged again within the binge-check window. */
+enum class BingeCheckMode(val storageKey: String) {
+    OFF("off"),
+    GENTLE("gentle"),
+    STRICT("strict");
+
+    companion object {
+        fun fromStored(value: String?): BingeCheckMode? =
+            entries.firstOrNull { it.storageKey == value }
+    }
+}
+
 /** Result of the last "verify" tap in Settings. Stored as its lowercase name. */
 enum class VerificationStatus {
     IDLE, SUCCESS, ERROR;
@@ -65,6 +77,7 @@ class SettingsRepository(private val context: Context) {
     private val ketoModeKey = booleanPreferencesKey("keto_mode")
     private val lastLogTimerEnabledKey = booleanPreferencesKey("last_log_timer_enabled")
     private val judgementalModeKey = booleanPreferencesKey("judgemental_mode")
+    private val bingeCheckModeKey = stringPreferencesKey("binge_check_mode")
     private val bingeCheckEnabledKey = booleanPreferencesKey("binge_check_enabled")
     private val alwaysBatchKey = booleanPreferencesKey("always_batch")
     private val gramIncrementEnabledKey = booleanPreferencesKey("gram_increment_enabled")
@@ -104,8 +117,9 @@ class SettingsRepository(private val context: Context) {
         prefs[judgementalModeKey] ?: false
     }
 
-    val bingeCheckEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
-        prefs[bingeCheckEnabledKey] ?: true
+    val bingeCheckMode: Flow<BingeCheckMode> = context.settingsDataStore.data.map { prefs ->
+        BingeCheckMode.fromStored(prefs[bingeCheckModeKey])
+            ?: if (prefs[bingeCheckEnabledKey] == false) BingeCheckMode.OFF else BingeCheckMode.GENTLE
     }
 
     /** Open the camera from +Log straight into batch mode. */
@@ -279,9 +293,10 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
-    suspend fun setBingeCheckEnabled(enabled: Boolean) {
+    suspend fun setBingeCheckMode(mode: BingeCheckMode) {
         context.settingsDataStore.edit { prefs ->
-            prefs[bingeCheckEnabledKey] = enabled
+            prefs[bingeCheckModeKey] = mode.storageKey
+            prefs.remove(bingeCheckEnabledKey)
         }
     }
 

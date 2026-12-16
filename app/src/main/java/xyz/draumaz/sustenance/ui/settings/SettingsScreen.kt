@@ -26,6 +26,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -65,6 +66,9 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -135,6 +139,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.annotation.StringRes
 import xyz.draumaz.sustenance.R
+import xyz.draumaz.sustenance.data.BingeCheckMode
 import xyz.draumaz.sustenance.ui.components.ReadableGutter
 import xyz.draumaz.sustenance.ui.components.isExpandedWindow
 import xyz.draumaz.sustenance.ui.components.PaneMargin
@@ -326,13 +331,10 @@ fun SettingsScreen(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
 
-            val bingeCheckEnabled by vm.bingeCheckEnabled.collectAsStateWithLifecycle()
-            ToggleRow(
-                icon = Icons.Rounded.Spa,
-                title = stringResource(R.string.binge_check),
-                subtitle = stringResource(R.string.binge_check_summary),
-                checked = bingeCheckEnabled,
-                onToggle = { vm.setBingeCheckEnabled(!bingeCheckEnabled) }
+            val bingeCheckMode by vm.bingeCheckMode.collectAsStateWithLifecycle()
+            BingeCheckModeRow(
+                selected = bingeCheckMode,
+                onSelect = vm::setBingeCheckMode,
             )
         }
     }
@@ -1172,6 +1174,90 @@ private fun SettingRow(
         }
     }
 }
+
+@Composable
+private fun BingeCheckModeRow(
+    selected: BingeCheckMode,
+    onSelect: (BingeCheckMode) -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
+    val title = stringResource(R.string.binge_check)
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val (bg, fg) = expressiveContainerPair(title)
+            ShapeBadge(Icons.Rounded.Spa, ExpressiveShapes.forKey(title), size = 40.dp, container = bg, content = fg)
+            Spacer(Modifier.size(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
+                Text(
+                    stringResource(R.string.binge_check_summary),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        val modes = BingeCheckMode.entries
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                modes.forEachIndexed { index, mode ->
+                    SegmentedButton(
+                        selected = mode == selected,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            onSelect(mode)
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
+                    ) {
+                        Text(stringResource(mode.labelRes))
+                    }
+                }
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(28.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    stringResource(selected.summaryRes),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .offset(y = 1.dp),
+                )
+            }
+        }
+    }
+}
+
+@get:StringRes
+private val BingeCheckMode.labelRes: Int
+    get() = when (this) {
+        BingeCheckMode.OFF -> R.string.binge_check_mode_off
+        BingeCheckMode.GENTLE -> R.string.binge_check_mode_gentle
+        BingeCheckMode.STRICT -> R.string.binge_check_mode_strict
+    }
+
+@get:StringRes
+private val BingeCheckMode.summaryRes: Int
+    get() = when (this) {
+        BingeCheckMode.OFF -> R.string.binge_check_mode_off_summary
+        BingeCheckMode.GENTLE -> R.string.binge_check_mode_gentle_summary
+        BingeCheckMode.STRICT -> R.string.binge_check_mode_strict_summary
+    }
 
 /** Green used to mark a verified API key / model. */
 private val VerifiedColor = Color(0xFF4CAF50)
