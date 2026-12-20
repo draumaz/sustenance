@@ -14,8 +14,10 @@ import xyz.draumaz.sustenance.data.SettingsRepository
 import xyz.draumaz.sustenance.data.WeeklyStat
 import xyz.draumaz.sustenance.data.formatValue
 import xyz.draumaz.sustenance.util.AiAnalyzers
+import xyz.draumaz.sustenance.util.GeminiErrorKind
 import xyz.draumaz.sustenance.util.GeminiQuotaException
 import xyz.draumaz.sustenance.util.ProviderQuotaException
+import xyz.draumaz.sustenance.util.geminiErrorKind
 import xyz.draumaz.sustenance.util.runCatchingCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
@@ -231,6 +233,7 @@ class InsightsViewModel(
                     when {
                         error is GeminiQuotaException -> R.string.gemini_quota_reached
                         error is ProviderQuotaException -> R.string.provider_quota_reached
+                        error.geminiErrorKind() == GeminiErrorKind.BUSY -> R.string.gemini_model_busy
                         else -> R.string.insights_summary_failed
                     }
                 )

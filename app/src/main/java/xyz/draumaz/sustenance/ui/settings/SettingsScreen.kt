@@ -94,7 +94,11 @@ import androidx.compose.ui.graphics.Color
 import xyz.draumaz.sustenance.util.AiAnalyzers
 import xyz.draumaz.sustenance.util.AiModelCatalog
 import xyz.draumaz.sustenance.util.AiProviders
+import xyz.draumaz.sustenance.util.GeminiErrorKind
 import xyz.draumaz.sustenance.util.GeminiManager
+import xyz.draumaz.sustenance.util.GeminiQuotaException
+import xyz.draumaz.sustenance.util.ProviderQuotaException
+import xyz.draumaz.sustenance.util.geminiErrorKind
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -592,9 +596,24 @@ fun SettingsScreen(
                         setStatus(VerificationStatus.SUCCESS)
                     } else {
                         setStatus(VerificationStatus.ERROR)
-                        val base = appContext.getString(failureMessage)
-                        val details = result.exceptionOrNull()?.localizedMessage
-                        val msg = if (details.isNullOrBlank()) base else "$base ($details)"
+                        val error = result.exceptionOrNull()
+                        val kind = error?.geminiErrorKind()
+                        val baseRes = when {
+                            error is GeminiQuotaException -> R.string.gemini_quota_reached
+                            error is ProviderQuotaException -> R.string.provider_quota_reached
+                            kind == GeminiErrorKind.BUSY -> R.string.gemini_model_busy
+                            kind == GeminiErrorKind.MODEL -> R.string.invalid_model_name
+                            kind == GeminiErrorKind.AUTH -> R.string.api_key_invalid
+                            else -> failureMessage
+                        }
+                        val base = appContext.getString(baseRes)
+                        // The raw API sentence only helps for model/auth errors; quota and busy
+                        // already say everything, and Google's high-demand text is misleading.
+                        val details = error?.localizedMessage
+                        val wantsDetails = baseRes != R.string.gemini_model_busy &&
+                            baseRes != R.string.gemini_quota_reached &&
+                            baseRes != R.string.provider_quota_reached
+                        val msg = if (!wantsDetails || details.isNullOrBlank()) base else "$base ($details)"
                         Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                     }
                 }

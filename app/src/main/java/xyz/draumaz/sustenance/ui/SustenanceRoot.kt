@@ -135,8 +135,10 @@ import xyz.draumaz.sustenance.ui.history.HistoryScreen
 import xyz.draumaz.sustenance.util.FoodNutrients
 import xyz.draumaz.sustenance.util.AiAnalyzers
 import xyz.draumaz.sustenance.util.AiProviders
+import xyz.draumaz.sustenance.util.GeminiErrorKind
 import xyz.draumaz.sustenance.util.GeminiQuotaException
 import xyz.draumaz.sustenance.util.ProviderQuotaException
+import xyz.draumaz.sustenance.util.geminiErrorKind
 import xyz.draumaz.sustenance.widget.WidgetUpdateWorker
 
 private const val HEALTH_CONNECT_PACKAGE = "com.google.android.apps.healthdata"
@@ -602,6 +604,7 @@ private fun MainNav(
                     val toastMsg = when {
                         error is GeminiQuotaException -> appContext.getString(R.string.gemini_quota_reached)
                         error is ProviderQuotaException -> appContext.getString(R.string.provider_quota_reached)
+                        error.geminiErrorKind() == GeminiErrorKind.BUSY -> appContext.getString(R.string.gemini_model_busy)
                         message.isBlank() || message.contains("No response", ignoreCase = true) ->
                             appContext.getString(
                                 if (aiProviderId == AiProviders.PROVIDER_GEMINI) R.string.no_response_from_gemini

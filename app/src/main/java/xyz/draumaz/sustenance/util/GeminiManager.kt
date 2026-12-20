@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.core.graphics.scale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -60,6 +61,9 @@ class GeminiManager(
             return if (trimmed.startsWith("gemini-")) trimmed else "gemini-$trimmed"
         }
 
+        // Waits before the second and third attempts; keeps a busy model's retry under ~5s.
+        private val RETRY_DELAYS_MS = longArrayOf(800, 1600)
+
         // Food logging talks about bodies and portions, which the default filters sometimes trip on.
         private val safetySettings = JSONArray().apply {
             listOf("HARASSMENT", "HATE_SPEECH", "SEXUALLY_EXPLICIT", "DANGEROUS_CONTENT").forEach {
@@ -80,8 +84,8 @@ class GeminiManager(
             throw e
         } catch (e: Exception) {
             Log.e("GeminiManager", "Verification failed", e)
-            val msg = e.localizedMessage ?: e.message ?: e.javaClass.simpleName
-            Result.failure(Exception(msg))
+            // Keep GeminiHttpException intact so Settings can tell a busy model from a bad one.
+            Result.failure(e)
         }
     }
 
@@ -137,6 +141,7 @@ class GeminiManager(
         } catch (e: Exception) {
             Log.e("GeminiManager", "Analysis failed", e)
             if (e.isQuota) return@withContext Result.failure(GeminiQuotaException())
+            if (e is GeminiHttpException) return@withContext Result.failure(e)
             val msg = e.localizedMessage ?: e.message
             val displayError = if (!msg.isNullOrBlank() && !msg.contains("Unexpected Response", ignoreCase = true)) msg else "No response from Gemini"
             Result.failure(Exception(displayError))
@@ -166,6 +171,10 @@ class GeminiManager(
                     systemInstruction = FoodPrompts.FOOD_SYSTEM_PROMPT,
                 )
             } catch (e: GeminiHttpException) {
+                // A busy model or bad key fails the same way without search; don't triple the
+                // wait for another guaranteed refusal. Only tool/grounding refusals are worth
+                // retrying ungrounded.
+                if (e.kind == GeminiErrorKind.BUSY || e.kind == GeminiErrorKind.AUTH) throw e
                 Log.w("GeminiManager", "Grounded lookup refused (HTTP ${e.status}), retrying without search: ${e.message}")
                 generateText(
                     prompt = FoodPrompts.foodTextPrompt(description, canSearch = false),
@@ -179,6 +188,7 @@ class GeminiManager(
         } catch (e: Exception) {
             Log.e("GeminiManager", "Text analysis failed", e)
             if (e.isQuota) return@withContext Result.failure(GeminiQuotaException())
+            if (e is GeminiHttpException) return@withContext Result.failure(e)
             val msg = e.localizedMessage ?: e.message
             Result.failure(Exception(if (msg.isNullOrBlank()) "No response from Gemini" else msg))
         }
@@ -189,7 +199,7 @@ class GeminiManager(
      * Search tool for grounded lookups. Throws [GeminiHttpException] when the API refuses the
      * request, carrying Google's status string and message.
      */
-    private fun generateText(
+    private suspend fun generateText(
         prompt: String,
         withSearch: Boolean,
         systemInstruction: String? = null,
@@ -207,8 +217,28 @@ class GeminiManager(
     private fun systemInstruction(text: String): JSONObject =
         JSONObject().put("parts", JSONArray().put(JSONObject().put("text", text)))
 
-    /** POSTs [body] to generateContent; returns the reply text and the model that served it. */
-    private fun generate(body: JSONObject): Pair<String, String?> {
+    /**
+     * POSTs [body] to generateContent, retrying transient 5xx overloads with bounded backoff
+     * (Google returns 503 "high demand" on busy models and recommends retrying). Non-transient
+     * refusals (auth, model, quota) propagate on the first attempt.
+     */
+    private suspend fun generate(body: JSONObject): Pair<String, String?> {
+        var attempt = 1
+        while (true) {
+            try {
+                return generateOnce(body)
+            } catch (e: GeminiHttpException) {
+                if (!e.isTransient || attempt >= RETRY_DELAYS_MS.size + 1) throw e
+                val waitMs = RETRY_DELAYS_MS[attempt - 1]
+                Log.w("GeminiManager", "Transient Gemini error (HTTP ${e.status}), retrying in ${waitMs}ms: ${e.message}")
+                delay(waitMs)
+                attempt++
+            }
+        }
+    }
+
+    /** One generateContent POST; returns the reply text and the model that served it. */
+    private fun generateOnce(body: JSONObject): Pair<String, String?> {
         val connection = URL("$API_BASE/models/$modelName:generateContent").openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "POST"
@@ -301,10 +331,50 @@ data class DaySummaryText(
  */
 class GeminiQuotaException : Exception("Gemini quota exceeded")
 
-/** The REST API refused a request; [apiStatus] is Google's status string, e.g. RESOURCE_EXHAUSTED. */
-private class GeminiHttpException(val status: Int, val apiStatus: String, message: String) : Exception(message) {
-    val isQuota get() = status == 429 || apiStatus == "RESOURCE_EXHAUSTED"
+/** How a Gemini refusal should be explained to the user. */
+enum class GeminiErrorKind {
+    /** 429 / RESOURCE_EXHAUSTED: the key's daily or rate quota is spent. */
+    QUOTA,
+    /** 503 / UNAVAILABLE ("high demand"): Google's capacity, not the user's configuration. */
+    BUSY,
+    /** 404 / model wording: a wrong, retired or unavailable model name. */
+    MODEL,
+    /** 401/403 / API_KEY_INVALID: the API key was rejected. */
+    AUTH,
+    OTHER,
 }
+
+/** The REST API refused a request; [apiStatus] is Google's status string, e.g. RESOURCE_EXHAUSTED. */
+internal class GeminiHttpException(val status: Int, val apiStatus: String, message: String) : Exception(message) {
+    val kind: GeminiErrorKind
+        get() {
+            val text = message.orEmpty()
+            return when {
+                isQuota -> GeminiErrorKind.QUOTA
+                status == 401 || status == 403 ||
+                    apiStatus == "API_KEY_INVALID" || apiStatus == "PERMISSION_DENIED" ||
+                    apiStatus == "UNAUTHENTICATED" -> GeminiErrorKind.AUTH
+                status == 502 || status == 503 || status == 504 ||
+                    apiStatus == "UNAVAILABLE" || apiStatus == "DEADLINE_EXCEEDED" ||
+                    text.contains("high demand", ignoreCase = true) -> GeminiErrorKind.BUSY
+                status == 404 || apiStatus == "NOT_FOUND" ||
+                    text.contains("not found", ignoreCase = true) ||
+                    text.contains("no longer available", ignoreCase = true) ||
+                    text.contains("invalid model name", ignoreCase = true) ||
+                    text.contains("is not supported for generateContent", ignoreCase = true) -> GeminiErrorKind.MODEL
+                else -> GeminiErrorKind.OTHER
+            }
+        }
+
+    val isQuota get() = status == 429 || apiStatus == "RESOURCE_EXHAUSTED"
+
+    /** Overload/timeout responses safe to re-send: the request itself was valid. */
+    val isTransient get() = status == 502 || status == 503 || status == 504 ||
+        apiStatus == "UNAVAILABLE" || apiStatus == "DEADLINE_EXCEEDED"
+}
+
+/** The user-facing error kind for a Gemini failure, or null for non-Gemini exceptions. */
+internal fun Throwable.geminiErrorKind(): GeminiErrorKind? = (this as? GeminiHttpException)?.kind
 
 /** Quota checks live on the message text too, since some paths only carry the status string. */
 private val Throwable.isQuota: Boolean
