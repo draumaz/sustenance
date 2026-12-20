@@ -33,6 +33,91 @@ interface FoodAnalyzer {
  */
 class ProviderQuotaException : Exception("AI provider quota or rate limit reached")
 
+/**
+ * A non-2xx response from an AI endpoint. [message] is the user-facing text (usually the
+ * upstream provider's own error, unwrapped from OpenRouter's "Provider returned error"
+ * envelope); [rawDetail] keeps the untouched upstream detail so callers like the schema
+ * fallback can inspect it without showing it to the user.
+ */
+internal class ProviderHttpException(
+    val status: Int,
+    message: String,
+    val rawDetail: String = "",
+) : Exception(message)
+
+/**
+ * Turns a provider error body into a [ProviderHttpException]. OpenRouter wraps upstream
+ * failures as `{"error":{"message":"Provider returned error","metadata":{"raw":"…"}}}`; the
+ * useful text is inside `metadata.raw` (sometimes itself a JSON string with an `error.message`),
+ * so unwrap it and prefix the provider name when known. Anthropic and OpenAI put the message
+ * directly in `error.message`, which the fallback covers.
+ */
+internal fun parseProviderError(code: Int, responseText: String): ProviderHttpException {
+    val root = try { JSONObject(responseText) } catch (_: Exception) { null }
+    val error = root?.optJSONObject("error")
+    val outerMessage = error?.optString("message")?.trim().orEmpty()
+    val metadata = error?.optJSONObject("metadata")
+    val providerName = metadata?.optString("provider_name")?.trim().takeIf { !it.isNullOrEmpty() }
+    val rawText = when (val raw = metadata?.opt("raw")) {
+        is String -> raw.trim()
+        is JSONObject -> raw.toString()
+        else -> ""
+    }
+    val innerMessage = extractInnerMessage(rawText)
+    val outerIsPlaceholder = outerMessage.equals("Provider returned error", ignoreCase = true)
+    val message = when {
+        innerMessage != null -> if (providerName != null) "$providerName: $innerMessage" else innerMessage
+        outerMessage.isNotEmpty() && !outerIsPlaceholder -> outerMessage
+        outerMessage.isNotEmpty() -> "$outerMessage (HTTP $code)"
+        else -> "HTTP $code"
+    }
+    return ProviderHttpException(code, message.take(500), rawText)
+}
+
+private fun extractInnerMessage(rawText: String): String? {
+    if (rawText.isBlank()) return null
+    val obj = try { JSONObject(rawText) } catch (_: Exception) { null } ?: return rawText.takeIf { !it.startsWith("{") }
+    val nested = obj.optJSONObject("error")?.optString("message")?.trim().orEmpty()
+    if (nested.isNotEmpty()) return nested
+    val direct = obj.optString("message").trim()
+    if (direct.isNotEmpty()) return direct
+    return null
+}
+
+// Wording providers use when they reject `response_format`/`json_schema` rather than the
+// request itself. Matched case-insensitively against the full wrapped error.
+private val SCHEMA_REJECTION_MARKERS = listOf(
+    "response_format",
+    "responseformat",
+    "json_schema",
+    "json schema",
+    "response schema",
+    "response mime type",
+    "structured output",
+    "structured-output",
+    "additionalproperties",
+    "invalid schema",
+)
+
+/**
+ * True when [error] is a request the model/provider refused because of the structured-output
+ * schema, so retrying without `response_format` can succeed. Only 4xx schema/validation
+ * responses qualify: auth, payment, missing-model and quota errors would fail the plain retry
+ * too. Exceptions without an HTTP status (older direct-provider messages) are matched on text.
+ */
+internal fun looksLikeSchemaRejection(error: Throwable): Boolean {
+    val status = (error as? ProviderHttpException)?.status
+    if (status != null && status != 400 && status != 422) return false
+    val text = buildString {
+        append(error.localizedMessage.orEmpty())
+        if (error is ProviderHttpException) {
+            append(' ')
+            append(error.rawDetail)
+        }
+    }.lowercase()
+    return SCHEMA_REJECTION_MARKERS.any { it in text }
+}
+
 object AiAnalyzers {
 
     /**
@@ -194,15 +279,33 @@ private class OpenAiCompatFoodAnalyzer(
         if (withSchema.isSuccess) return withSchema
         val error = withSchema.exceptionOrNull()
         // Only retry when the refusal is about the schema itself; a bad key or model would fail
-        // the plain retry too, and doubling every failure would just slow the user down.
-        val msg = error?.localizedMessage.orEmpty()
-        return if (responseFormat != null && error !is ProviderQuotaException &&
-            msg.contains("response_format", ignoreCase = true)
-        ) {
-            chat(messages, null)
+        // the plain retry too, and doubling every failure would just slow the user down. The
+        // schema wording often lives only in OpenRouter's nested error metadata, which
+        // looksLikeSchemaRejection inspects.
+        return if (error != null && error !is ProviderQuotaException && looksLikeSchemaRejection(error)) {
+            chat(messagesWithoutSchema(messages), null)
         } else {
             withSchema
         }
+    }
+
+    /**
+     * Copy of [messages] with the schema-only format instruction added to the system prompt, so
+     * a schema-less retry still comes back as one JSON object the tolerant parser can read.
+     */
+    private fun messagesWithoutSchema(messages: JSONArray): JSONArray {
+        val copy = JSONArray()
+        for (i in 0 until messages.length()) {
+            val message = messages.optJSONObject(i) ?: continue
+            if (i == 0 && message.optString("role") == "system") {
+                val content = message.optString("content")
+                copy.put(JSONObject(message, arrayOf("role", "content"))
+                    .put("content", content + FoodPrompts.JSON_ONLY_INSTRUCTION))
+            } else {
+                copy.put(message)
+            }
+        }
+        return copy
     }
 
     /** One chat/completions POST; [responseFormat] is a raw json_schema response_format object. */
@@ -231,9 +334,7 @@ private class OpenAiCompatFoodAnalyzer(
                 val responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 if (code !in 200..299) {
                     if (code == 429) throw ProviderQuotaException()
-                    val error = try { JSONObject(responseText).optJSONObject("error") } catch (_: Exception) { null }
-                    val msg = error?.optString("message")?.takeIf { it.isNotBlank() } ?: "HTTP $code"
-                    throw Exception(msg)
+                    throw parseProviderError(code, responseText)
                 }
                 val root = JSONObject(responseText)
                 val served = root.optString("model").takeIf { it.isNotBlank() }
@@ -403,9 +504,7 @@ private class AnthropicFoodAnalyzer(
                 val responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 if (code !in 200..299) {
                     if (code == 429) throw ProviderQuotaException()
-                    val error = try { JSONObject(responseText).optJSONObject("error") } catch (_: Exception) { null }
-                    val msg = error?.optString("message")?.takeIf { it.isNotBlank() } ?: "HTTP $code"
-                    throw Exception(msg)
+                    throw parseProviderError(code, responseText)
                 }
                 val root = JSONObject(responseText)
                 val served = root.optString("model").takeIf { it.isNotBlank() }

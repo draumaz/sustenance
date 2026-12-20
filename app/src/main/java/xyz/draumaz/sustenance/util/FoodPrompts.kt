@@ -173,6 +173,13 @@ internal object FoodPrompts {
     val SUMMARY_RESPONSE_FORMAT: String = openAiSchema("day_summary", SUMMARY_SCHEMA)
 
     /**
+     * Appended to the system prompt when a chat-completions provider rejects structured output
+     * and the request is retried without `response_format`.
+     */
+    const val JSON_ONLY_INSTRUCTION =
+        "\n\nReply with only one JSON object and nothing else, no markdown fences."
+
+    /**
      * Anthropic has no JSON-schema mode, so the reply shape is demanded in the system prompt
      * instead and parsed as tolerantly as Gemini's prose-wrapped answers.
      */
