@@ -243,8 +243,9 @@ func (s *Server) handlePull(w http.ResponseWriter, r *http.Request) {
 		limit = v
 	}
 	excludeDevice := q.Get("exclude_device")
+	recordType := q.Get("record_type")
 
-	records, nextSeq, hasMore, err := s.store.Pull(since, limit, excludeDevice)
+	records, nextSeq, hasMore, err := s.store.Pull(since, limit, excludeDevice, recordType)
 	if err != nil {
 		writeJSON(w, r, http.StatusInternalServerError, ErrorResponse{Error: err.Error()})
 		return

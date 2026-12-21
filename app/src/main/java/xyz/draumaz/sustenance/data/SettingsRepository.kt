@@ -108,7 +108,10 @@ class SettingsRepository(private val context: Context) {
     private val syncServerEnabledKey = booleanPreferencesKey("sync_server_enabled")
     private val syncServerUrlKey = stringPreferencesKey("sync_server_url")
     private val syncServerVerificationStatusKey = stringPreferencesKey("sync_server_verification_status")
+    private val syncServerGoalsEnabledKey = booleanPreferencesKey("sync_server_sync_goals")
+    private val syncServerGoalsNeedsPullKey = booleanPreferencesKey("sync_server_goals_needs_pull")
     private val syncServerSettingsEnabledKey = booleanPreferencesKey("sync_server_sync_settings")
+    private val syncServerSettingsNeedsPullKey = booleanPreferencesKey("sync_server_settings_needs_pull")
     private val settingsUpdatedAtKey = longPreferencesKey("settings_updated_at")
 
     /** Invoked after a local syncable preference edit so the sync worker can push immediately. */
@@ -275,19 +278,54 @@ class SettingsRepository(private val context: Context) {
         VerificationStatus.fromStored(prefs[syncServerVerificationStatusKey])
     }
 
+    val syncServerGoalsEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[syncServerGoalsEnabledKey] ?: true
+    }
+
+    val syncServerGoalsNeedsPull: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[syncServerGoalsNeedsPullKey] ?: true
+    }
+
     val syncServerSettingsEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
         prefs[syncServerSettingsEnabledKey] ?: false
+    }
+
+    val syncServerSettingsNeedsPull: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[syncServerSettingsNeedsPullKey] ?: false
     }
 
     suspend fun setSyncServerEnabled(enabled: Boolean) {
         context.settingsDataStore.edit { prefs -> prefs[syncServerEnabledKey] = enabled }
     }
 
+    suspend fun setSyncServerGoalsEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[syncServerGoalsEnabledKey] = enabled
+            // Enabling goals sync always checks the server first and pulls if goals exist,
+            // rather than overwriting the server with this device's local targets.
+            prefs[syncServerGoalsNeedsPullKey] = enabled
+        }
+    }
+
+    suspend fun markSyncServerGoalsPulled() {
+        context.settingsDataStore.edit { prefs ->
+            prefs[syncServerGoalsNeedsPullKey] = false
+        }
+    }
+
     suspend fun setSyncServerSettingsEnabled(enabled: Boolean) {
         context.settingsDataStore.edit { prefs ->
             prefs[syncServerSettingsEnabledKey] = enabled
-            // Stamp if enabling on a device that already customized settings so first sync pushes them.
-            if (enabled && (prefs[settingsUpdatedAtKey] ?: 0L) == 0L) {
+            // Enabling settings sync always checks the server first and pulls if settings exist,
+            // rather than overwriting the server with this device's defaults.
+            prefs[syncServerSettingsNeedsPullKey] = enabled
+        }
+    }
+
+    suspend fun markSyncServerSettingsInitialized(stampIfUnset: Boolean) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[syncServerSettingsNeedsPullKey] = false
+            if (stampIfUnset && (prefs[settingsUpdatedAtKey] ?: 0L) == 0L) {
                 prefs[settingsUpdatedAtKey] = System.currentTimeMillis()
             }
         }
@@ -333,19 +371,20 @@ class SettingsRepository(private val context: Context) {
         return obj to updatedAt
     }
 
-    /** Applies app settings pulled from the sync server if they are newer than the local copy. */
-    suspend fun applySyncedSettings(obj: JSONObject, updatedAtEpochMs: Long): Boolean {
+    /** Applies app settings pulled from the sync server if newer (or when [force] is true on initial opt-in). */
+    suspend fun applySyncedSettings(obj: JSONObject, updatedAtEpochMs: Long, force: Boolean = false): Boolean {
         var applied = false
         context.settingsDataStore.edit { prefs ->
             val localUpdated = prefs[settingsUpdatedAtKey] ?: 0L
-            if (updatedAtEpochMs >= localUpdated) {
+            if (force || updatedAtEpochMs >= localUpdated) {
                 if (obj.has("dynamic_color")) prefs[dynamicColorKey] = obj.optBoolean("dynamic_color")
                 if (obj.has("keto_mode")) prefs[ketoModeKey] = obj.optBoolean("keto_mode")
                 if (obj.has("last_log_timer_enabled")) prefs[lastLogTimerEnabledKey] = obj.optBoolean("last_log_timer_enabled")
                 if (obj.has("judgemental_mode")) prefs[judgementalModeKey] = obj.optBoolean("judgemental_mode")
                 if (obj.has("binge_check_mode")) {
-                    BingeCheckMode.fromStored(obj.optString("binge_check_mode"))?.let {
-                        prefs[bingeCheckModeKey] = it.storageKey
+                    val mode = BingeCheckMode.fromStored(obj.optString("binge_check_mode"))
+                    if (mode != null) {
+                        prefs[bingeCheckModeKey] = mode.storageKey
                         prefs.remove(bingeCheckEnabledKey)
                     }
                 }

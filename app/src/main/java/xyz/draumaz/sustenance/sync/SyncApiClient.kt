@@ -29,9 +29,15 @@ class SyncApiClient(
         request("POST", "/v1/sync/push", body.toString())
             .mapCatching { SyncModels.parsePushResponse(it) }
 
-    suspend fun pull(since: Long, limit: Int, excludeDevice: String): Result<PullResponse> {
+    suspend fun pull(
+        since: Long,
+        limit: Int,
+        excludeDevice: String,
+        recordType: String? = null,
+    ): Result<PullResponse> {
         val encoded = URLEncoder.encode(excludeDevice, "UTF-8")
-        return request("GET", "/v1/sync/pull?since=$since&limit=$limit&exclude_device=$encoded", null)
+        val typeParam = recordType?.let { "&record_type=${URLEncoder.encode(it, "UTF-8")}" }.orEmpty()
+        return request("GET", "/v1/sync/pull?since=$since&limit=$limit&exclude_device=$encoded$typeParam", null)
             .mapCatching { SyncModels.parsePullResponse(it) }
     }
 

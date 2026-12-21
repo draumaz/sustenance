@@ -324,7 +324,7 @@
     <!-- Health Connect Sync Server -->
     <string name="section_sync_server">Сервер синхронизации</string>
     <string name="sync_server_enable">Синхронизация между устройствами</string>
-    <string name="sync_server_enable_summary">Отправка и получение записей Health Connect и целей через ваш Docker-сервер</string>
+    <string name="sync_server_enable_summary">Отправка и получение записей Health Connect через ваш Docker-сервер</string>
     <string name="sync_server_url_label">URL сервера</string>
     <string name="sync_server_url_placeholder">https://sustenance.example.com</string>
     <string name="sync_server_url_hint">Используйте HTTPS или приватную сеть (LAN / Tailscale).</string>
@@ -348,6 +348,8 @@
     <string name="sync_progress_pulling">Получение %1$d / %2$d…</string>
     <string name="sync_progress_pulling_indeterminate">Получение записей: %1$d…</string>
     <string name="sync_server_stop">Остановить синхронизацию</string>
+    <string name="sync_server_sync_goals">Синхронизировать дневные цели</string>
+    <string name="sync_server_sync_goals_summary">Синхронизация целей по калориям, макро- и микроэлементам между устройствами</string>
     <string name="sync_server_sync_settings">Синхронизировать настройки</string>
     <string name="sync_server_sync_settings_summary">Синхронизация параметров, режима голодания и закреплённых блюд (API-ключи остаются на устройстве)</string>
 </resources>

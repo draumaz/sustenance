@@ -211,7 +211,7 @@ object SyncModels {
             sodium = optNonNegDouble("sodium_mg")?.let { Mass.milligrams(it) },
             metadata = Metadata.manualEntry(
                 clientRecordId = syncId,
-                clientRecordVersion = version.coerceAtLeast(1L),
+                clientRecordVersion = maxOf(version, System.currentTimeMillis()),
             ),
         )
     }
@@ -244,7 +244,7 @@ object SyncModels {
             metadata = Metadata.autoRecorded(
                 device = Device(type = Device.TYPE_UNKNOWN),
                 clientRecordId = syncId,
-                clientRecordVersion = version.coerceAtLeast(1L),
+                clientRecordVersion = maxOf(version, System.currentTimeMillis()),
             ),
         )
     }

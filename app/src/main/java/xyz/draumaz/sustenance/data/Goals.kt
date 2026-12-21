@@ -73,12 +73,25 @@ class GoalsRepository(private val context: Context) {
         onLocalGoalsChanged?.invoke()
     }
 
-    /** Applies goals pulled from the sync server if they are newer than the local copy. */
-    suspend fun applySyncedGoals(values: Map<Metric, Float>, updatedAtEpochMs: Long): Boolean {
+    suspend fun stampIfUnset(): Long {
+        var result = 0L
+        context.goalsDataStore.edit { prefs ->
+            val current = prefs[updatedAtKey] ?: 0L
+            result = if (current == 0L) {
+                System.currentTimeMillis().also { prefs[updatedAtKey] = it }
+            } else {
+                current
+            }
+        }
+        return result
+    }
+
+    /** Applies goals pulled from the sync server if they are newer than the local copy (or when [force] is true on initial opt-in). */
+    suspend fun applySyncedGoals(values: Map<Metric, Float>, updatedAtEpochMs: Long, force: Boolean = false): Boolean {
         var applied = false
         context.goalsDataStore.edit { prefs ->
             val localUpdated = prefs[updatedAtKey] ?: 0L
-            if (updatedAtEpochMs >= localUpdated) {
+            if (force || updatedAtEpochMs >= localUpdated) {
                 values.forEach { (metric, value) -> prefs[key(metric)] = value }
                 prefs[updatedAtKey] = updatedAtEpochMs
                 applied = true

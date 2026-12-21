@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import xyz.draumaz.sustenance.data.GoalCatalog
 import xyz.draumaz.sustenance.data.GoalsRepository
 import xyz.draumaz.sustenance.data.HealthConnectManager
 import xyz.draumaz.sustenance.data.SettingsRepository
@@ -130,9 +131,50 @@ class ServerSyncManager(
             val outcome = withContext(Dispatchers.IO) {
                 val client = SyncApiClient(url, token)
                 val granted = runCatching { healthConnect.grantedPermissions() }.getOrDefault(emptySet())
+                var initialExtraPulled = 0
+                if (settings.syncServerGoalsEnabled.first() && settings.syncServerGoalsNeedsPull.first()) {
+                    // Always prefer existing server goals when a device first syncs or turns on goals sync.
+                    val remote = client.pull(
+                        since = 0L,
+                        limit = 10,
+                        excludeDevice = "",
+                        recordType = SyncModels.RECORD_TYPE_GOALS,
+                    ).getOrThrow()
+                    val activeGoals = remote.records.lastOrNull { !it.deleted && it.payload != null }
+                    if (activeGoals?.payload != null) {
+                        SyncModels.parseGoalsPayload(activeGoals.payload)?.let { (map, updatedMs) ->
+                            if (goals.applySyncedGoals(map, updatedMs, force = true)) {
+                                initialExtraPulled++
+                                healthConnect.notifyExternalChange()
+                            }
+                        }
+                    }
+                    settings.markSyncServerGoalsPulled()
+                }
+                if (settings.syncServerSettingsEnabled.first() && settings.syncServerSettingsNeedsPull.first()) {
+                    // Always prefer existing server settings when a device turns on settings sync;
+                    // only seed the server with local settings if none exist remotely yet.
+                    val remote = client.pull(
+                        since = 0L,
+                        limit = 10,
+                        excludeDevice = "",
+                        recordType = SyncModels.RECORD_TYPE_SETTINGS,
+                    ).getOrThrow()
+                    val activeSettings = remote.records.lastOrNull { !it.deleted && it.payload != null }
+                    if (activeSettings?.payload != null) {
+                        SyncModels.parseSettingsPayload(activeSettings.payload)?.let { (obj, updatedMs) ->
+                            if (settings.applySyncedSettings(obj, updatedMs, force = true)) {
+                                initialExtraPulled++
+                            }
+                        }
+                        settings.markSyncServerSettingsInitialized(stampIfUnset = false)
+                    } else {
+                        settings.markSyncServerSettingsInitialized(stampIfUnset = true)
+                    }
+                }
                 val (pushed, pushLatestSeq) = pushLocalChanges(client, granted)
                 val targetSeq = pushLatestSeq ?: client.ping().getOrNull()?.latestSeq
-                val pulled = pullRemoteChanges(client, granted, targetSeq)
+                val pulled = initialExtraPulled + pullRemoteChanges(client, granted, targetSeq)
                 SyncOutcome(pushed = pushed, pulled = pulled)
             }
 
@@ -190,6 +232,20 @@ class ServerSyncManager(
                         _status.value = _status.value.copy(
                             progress = SyncProgress(SyncPhase.READING, current = upserts.size + days),
                         )
+                    }
+                    if (dailyBurns.isNotEmpty() && healthConnect.syncCaloriesWritePermission in granted) {
+                        // Clean up any previously echoed Sustenance burn buckets on devices that
+                        // already have their own native watch/fitness burn sources.
+                        try {
+                            healthConnect.deleteSyncedRecords(
+                                TotalCaloriesBurnedRecord::class,
+                                emptyList(),
+                                dailyBurns.keys.map { "${SyncModels.DAILY_BURN_PREFIX}$it" },
+                            )
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                        }
                     }
                     dailyBurns.forEach { (date, kcal) ->
                         upserts += SyncModels.dailyBurnToSyncRecord(date, kcal, zone, deviceId)
@@ -254,11 +310,19 @@ class ServerSyncManager(
             }
         }
 
-        // Always include local goals when they have been customized/updated; server is idempotent
-        // and uses last-write-wins by updated_at_epoch_ms.
-        val (goalsMap, goalsUpdatedMs) = goals.goalsSnapshot()
-        if (goalsUpdatedMs > 0L) {
-            upserts += SyncModels.goalsToSyncRecord(goalsMap, goalsUpdatedMs, deviceId)
+        // Optionally push local goals when goals sync is enabled and goals have been customized;
+        // server is idempotent and uses last-write-wins by updated_at_epoch_ms.
+        if (settings.syncServerGoalsEnabled.first()) {
+            val (goalsMap, rawUpdatedMs) = goals.goalsSnapshot()
+            val goalsUpdatedMs = if (rawUpdatedMs == 0L && goalsMap != GoalCatalog.defaults) {
+                // Goals customized before sync existed had no timestamp; stamp them so they push.
+                goals.stampIfUnset()
+            } else {
+                rawUpdatedMs
+            }
+            if (goalsUpdatedMs > 0L) {
+                upserts += SyncModels.goalsToSyncRecord(goalsMap, goalsUpdatedMs, deviceId)
+            }
         }
 
         // Optionally push non-secret app settings when the user opted into settings sync.
@@ -321,6 +385,7 @@ class ServerSyncManager(
         val deviceId = state.deviceId
         val canWriteNutrition = HealthPermission.getWritePermission(NutritionRecord::class) in granted
         val canWriteBurn = healthConnect.syncCaloriesWritePermission in granted
+        val syncGoalsEnabled = settings.syncServerGoalsEnabled.first()
         val syncSettingsEnabled = settings.syncServerSettingsEnabled.first()
 
         val startSeq = state.lastPullSeq
@@ -368,7 +433,7 @@ class ServerSyncManager(
                         }
                     }
                     SyncModels.RECORD_TYPE_GOALS -> {
-                        if (!rec.deleted && rec.payload != null) {
+                        if (syncGoalsEnabled && !rec.deleted && rec.payload != null) {
                             SyncModels.parseGoalsPayload(rec.payload)?.let { (map, updatedMs) ->
                                 if (goals.applySyncedGoals(map, updatedMs)) goalsChanged = true
                             }
@@ -385,7 +450,7 @@ class ServerSyncManager(
             }
 
             if (nutritionUpserts.isNotEmpty()) healthConnect.upsertSyncedRecords(nutritionUpserts)
-            if (burnUpserts.isNotEmpty()) healthConnect.upsertSyncedRecords(burnUpserts)
+            if (burnUpserts.isNotEmpty()) healthConnect.replaceSyncedDailyBurnRecords(burnUpserts)
             if (nutritionDeleteClientIds.isNotEmpty() || nutritionDeleteHcIds.isNotEmpty()) {
                 healthConnect.deleteSyncedRecords(NutritionRecord::class, nutritionDeleteHcIds, nutritionDeleteClientIds)
             }

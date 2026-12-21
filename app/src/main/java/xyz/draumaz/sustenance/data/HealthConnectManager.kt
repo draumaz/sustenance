@@ -474,11 +474,34 @@ class HealthConnectManager(internal val context: Context) {
     }
 
     private suspend fun readDailyBurnRange(startDate: LocalDate, endExclusive: LocalDate): Map<LocalDate, Double> {
+        // Clamp today's upper bound to "now" (matching dailyTotalSeries) so wearables that
+        // pre-populate BMR records through midnight don't inflate today's synced burn total.
+        val today = LocalDate.now(zone)
+        val endDateTime = if (endExclusive.isAfter(today)) {
+            LocalDateTime.now(zone)
+        } else {
+            endExclusive.atStartOfDay()
+        }
+        val range = TimeRangeFilter.between(startDate.atStartOfDay(), endDateTime)
+        // Exclude Sustenance's own synced burn records so a device without a watch never echoes
+        // pulled daily burn buckets back to the server (and watch devices never double-count them).
+        val summary = client.aggregate(
+            AggregateRequest(
+                metrics = setOf(TotalCaloriesBurnedRecord.ENERGY_TOTAL),
+                timeRangeFilter = range,
+            )
+        )
+        val nonSustenanceOrigins = summary.dataOrigins.filterTo(mutableSetOf()) {
+            it.packageName != context.packageName && !it.packageName.startsWith("xyz.draumaz.sustenance")
+        }
+        if (nonSustenanceOrigins.isEmpty()) return emptyMap()
+
         val buckets = client.aggregateGroupByPeriod(
             AggregateGroupByPeriodRequest(
                 metrics = setOf(TotalCaloriesBurnedRecord.ENERGY_TOTAL),
-                timeRangeFilter = TimeRangeFilter.between(startDate.atStartOfDay(), endExclusive.atStartOfDay()),
+                timeRangeFilter = range,
                 timeRangeSlicer = Period.ofDays(1),
+                dataOriginFilter = nonSustenanceOrigins,
             )
         )
         val out = linkedMapOf<LocalDate, Double>()
@@ -504,6 +527,29 @@ class HealthConnectManager(internal val context: Context) {
             client.insertRecords(batch)
         }
         _localChanges.tryEmit(Unit)
+    }
+
+    /**
+     * Replaces Sustenance's own [TotalCaloriesBurnedRecord]s for the days covered by [records]
+     * before inserting the fresh coalesced daily buckets. Health Connect's time-range delete only
+     * removes records owned by this package, clearing any stale pre-coalescing or higher-version
+     * synced burn rows without touching native watch/fitness data.
+     */
+    suspend fun replaceSyncedDailyBurnRecords(records: List<TotalCaloriesBurnedRecord>) {
+        if (records.isEmpty()) return
+        val dates = records.mapTo(sortedSetOf()) { it.startTime.atZone(zone).toLocalDate() }
+        if (dates.size <= 14) {
+            for (date in dates) {
+                val start = date.atStartOfDay(zone).toInstant()
+                val end = date.plusDays(1).atStartOfDay(zone).toInstant()
+                client.deleteRecords(TotalCaloriesBurnedRecord::class, TimeRangeFilter.between(start, end))
+            }
+        } else {
+            val start = dates.first().atStartOfDay(zone).toInstant()
+            val end = dates.last().plusDays(1).atStartOfDay(zone).toInstant()
+            client.deleteRecords(TotalCaloriesBurnedRecord::class, TimeRangeFilter.between(start, end))
+        }
+        upsertSyncedRecords(records)
     }
 
     /** Deletes synced records matching [recordIds] and/or [clientRecordIds]. */

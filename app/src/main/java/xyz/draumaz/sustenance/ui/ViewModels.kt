@@ -299,6 +299,7 @@ class SettingsViewModel(
     val syncServerUrl = repository.syncServerUrl.stateIn(viewModelScope, SharingStarted.Eagerly, "")
     val syncServerToken = repository.syncServerToken.stateIn(viewModelScope, SharingStarted.Eagerly, "")
     val syncServerVerificationStatus = repository.syncServerVerificationStatus.stateIn(viewModelScope, SharingStarted.Eagerly, VerificationStatus.IDLE)
+    val syncServerGoalsEnabled = repository.syncServerGoalsEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, true)
     val syncServerSettingsEnabled = repository.syncServerSettingsEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     // Provider-aware AI settings. The per-provider flows are passed through as cold Flows because
@@ -436,6 +437,10 @@ class SettingsViewModel(
 
     fun setSyncServerVerificationStatus(status: VerificationStatus) {
         viewModelScope.launch { repository.setSyncServerVerificationStatus(status) }
+    }
+
+    fun setSyncServerGoalsEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.setSyncServerGoalsEnabled(enabled) }
     }
 
     fun setSyncServerSettingsEnabled(enabled: Boolean) {

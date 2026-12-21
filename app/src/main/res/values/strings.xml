@@ -320,7 +320,7 @@
     <!-- Health Connect Sync Server -->
     <string name="section_sync_server">Sync server</string>
     <string name="sync_server_enable">Sync across devices</string>
-    <string name="sync_server_enable_summary">Push and pull Health Connect records and goals through your self-hosted Docker server</string>
+    <string name="sync_server_enable_summary">Push and pull Health Connect records through your self-hosted Docker server</string>
     <string name="sync_server_url_label">Server URL</string>
     <string name="sync_server_url_placeholder">https://sustenance.example.com</string>
     <string name="sync_server_url_hint">Use HTTPS or a private network (LAN / Tailscale).</string>
@@ -344,6 +344,8 @@
     <string name="sync_progress_pulling">Pulling %1$d / %2$d…</string>
     <string name="sync_progress_pulling_indeterminate">Pulling %1$d records…</string>
     <string name="sync_server_stop">Stop sync</string>
+    <string name="sync_server_sync_goals">Sync daily goals</string>
+    <string name="sync_server_sync_goals_summary">Keep your calorie, macro, and micronutrient targets in sync across devices</string>
     <string name="sync_server_sync_settings">Sync app settings</string>
     <string name="sync_server_sync_settings_summary">Sync preferences, fasting rules, and pinned foods (API keys stay on-device)</string>
 </resources>

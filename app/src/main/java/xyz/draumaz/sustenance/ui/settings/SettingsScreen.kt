@@ -870,6 +870,7 @@ fun SettingsScreen(
             val syncUrl by vm.syncServerUrl.collectAsStateWithLifecycle()
             val syncToken by vm.syncServerToken.collectAsStateWithLifecycle()
             val syncVerifyStatus by vm.syncServerVerificationStatus.collectAsStateWithLifecycle()
+            val syncGoalsEnabled by vm.syncServerGoalsEnabled.collectAsStateWithLifecycle()
             val syncSettingsEnabled by vm.syncServerSettingsEnabled.collectAsStateWithLifecycle()
             val syncStatus by appContext.serverSync.status.collectAsStateWithLifecycle()
 
@@ -1166,6 +1167,22 @@ fun SettingsScreen(
                         Text(stringResource(R.string.sync_server_full_resync))
                     }
                 }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
+
+                ToggleRow(
+                    icon = Icons.Rounded.TrackChanges,
+                    title = stringResource(R.string.sync_server_sync_goals),
+                    subtitle = stringResource(R.string.sync_server_sync_goals_summary),
+                    checked = syncGoalsEnabled,
+                    onToggle = {
+                        val next = !syncGoalsEnabled
+                        vm.setSyncServerGoalsEnabled(next)
+                        if (next && activeUrl.isNotEmpty() && activeToken.isNotEmpty()) {
+                            ServerSyncWorker.enqueueNow(context)
+                        }
+                    },
+                )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
 

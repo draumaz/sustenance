@@ -239,19 +239,31 @@ func (s *Store) Push(deviceID string, upserts []SyncRecord, deletes []SyncDelete
 	return accepted, seq, nil
 }
 
-func (s *Store) Pull(since int64, limit int, excludeDevice string) (records []SyncRecord, nextSeq int64, hasMore bool, err error) {
+func (s *Store) Pull(since int64, limit int, excludeDevice string, recordType string) (records []SyncRecord, nextSeq int64, hasMore bool, err error) {
 	if limit <= 0 || limit > 2000 {
 		limit = 2000
 	}
 	excludeDevice = strings.TrimSpace(excludeDevice)
+	recordType = strings.TrimSpace(recordType)
 
-	rows, err := s.db.Query(`
-		SELECT sync_id, record_type, payload_json, deleted, version, origin_device_id, updated_at, seq
-		FROM records
-		WHERE seq > ?
-		ORDER BY seq ASC
-		LIMIT ?
-	`, since, limit+1)
+	var rows *sql.Rows
+	if recordType != "" {
+		rows, err = s.db.Query(`
+			SELECT sync_id, record_type, payload_json, deleted, version, origin_device_id, updated_at, seq
+			FROM records
+			WHERE seq > ? AND record_type = ?
+			ORDER BY seq ASC
+			LIMIT ?
+		`, since, recordType, limit+1)
+	} else {
+		rows, err = s.db.Query(`
+			SELECT sync_id, record_type, payload_json, deleted, version, origin_device_id, updated_at, seq
+			FROM records
+			WHERE seq > ?
+			ORDER BY seq ASC
+			LIMIT ?
+		`, since, limit+1)
+	}
 	if err != nil {
 		return nil, since, false, err
 	}

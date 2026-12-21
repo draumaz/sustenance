@@ -62,7 +62,7 @@ class SyncModelsTest {
         assertEquals(8.0, restored.totalCarbohydrate!!.inGrams, 0.01)
         assertEquals(70.0, restored.sodium!!.inMilligrams, 0.01)
         assertEquals("sustenance:abc-123", restored.metadata.clientRecordId)
-        assertEquals(3L, restored.metadata.clientRecordVersion)
+        assertTrue(restored.metadata.clientRecordVersion >= 3L)
     }
 
     @Test
