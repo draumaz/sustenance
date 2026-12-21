@@ -2,7 +2,6 @@
 
 package xyz.draumaz.sustenance.ui.theme
 
-import android.app.WallpaperManager
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.AnimationSpec
@@ -21,9 +20,12 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.PlatformTextStyle
@@ -37,12 +39,10 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
-import com.materialkolor.dynamiccolor.ColorSpec
+import com.materialkolor.blend.Blend
 import com.materialkolor.hct.Hct
-import com.materialkolor.palettes.TonalPalette
-import com.materialkolor.scheme.DynamicScheme
-import com.materialkolor.scheme.SchemeExpressive
 import xyz.draumaz.sustenance.R
+import xyz.draumaz.sustenance.data.Metric
 import kotlin.math.max
 import kotlin.math.min
 
@@ -142,87 +142,108 @@ private val BrandLight = lightColorScheme(
     outlineVariant = Color(0xFFBCCBC4),
 )
 
-private fun Color.toArgbInt(): Int =
-    ((alpha * 255).toInt() shl 24) or ((red * 255).toInt() shl 16) or
-        ((green * 255).toInt() shl 8) or (blue * 255).toInt()
-
 /**
- * Kestrel-style scheme from a seed: the 2025 expressive scheme with vivid chroma preservation,
- * so saturated wallpaper colours stay bold and punchy instead of washing out.
+ * Takes Android's live Monet [ColorScheme] and boosts the chroma of both accents and surface
+ * containers along the device's actual Monet hues, so cards, menus, dialogs and navigation
+ * pills stay richly saturated instead of washing out to flat grey.
  *
- * [deepenForWallpaper] pulls the neutral palettes toward the wallpaper hue and toward ink in
- * dark mode, so dynamic surfaces sit deep and inky rather than pale grey.
+ * Monochrome/achromatic Monet palettes (`chroma < 8`) stay sleek monochrome rather than inventing
+ * an artificial tint.
  */
-private fun schemeFromSeed(seed: Color, dark: Boolean, deepenForWallpaper: Boolean): ColorScheme {
-    val hct = Hct.fromInt(seed.toArgbInt())
-    val spec = ColorSpec.SpecVersion.SPEC_2025
-    val base = SchemeExpressive(hct, dark, 0.0, spec)
-    val boostedChroma = if (hct.chroma < 12.0) hct.chroma + 6.0 else max(54.0, min(hct.chroma, 76.0))
-    val s = DynamicScheme(
-        sourceColorHct = hct,
-        variant = base.variant,
-        isDark = dark,
-        contrastLevel = 0.0,
-        primaryPalette = TonalPalette.fromHueAndChroma(base.primaryPalette.hue, boostedChroma),
-        secondaryPalette = base.secondaryPalette,
-        tertiaryPalette = base.tertiaryPalette,
-        neutralPalette = if (deepenForWallpaper) {
-            TonalPalette.fromHueAndChroma(hct.hue, 8.0)
-        } else base.neutralPalette,
-        neutralVariantPalette = if (deepenForWallpaper) {
-            TonalPalette.fromHueAndChroma(hct.hue, 16.0)
-        } else base.neutralVariantPalette,
-        platform = DynamicScheme.Platform.PHONE,
-        specVersion = spec,
-        errorPalette = base.errorPalette,
-    )
-    fun c(argb: Int) = Color(argb)
-    val built = ColorScheme(
-        primary = c(s.primary), onPrimary = c(s.onPrimary),
-        primaryContainer = c(s.primaryContainer), onPrimaryContainer = c(s.onPrimaryContainer),
-        inversePrimary = c(s.inversePrimary),
-        secondary = c(s.secondary), onSecondary = c(s.onSecondary),
-        secondaryContainer = c(s.secondaryContainer), onSecondaryContainer = c(s.onSecondaryContainer),
-        tertiary = c(s.tertiary), onTertiary = c(s.onTertiary),
-        tertiaryContainer = c(s.tertiaryContainer), onTertiaryContainer = c(s.onTertiaryContainer),
-        background = c(s.background), onBackground = c(s.onBackground),
-        surface = c(s.surface), onSurface = c(s.onSurface),
-        surfaceVariant = c(s.surfaceVariant), onSurfaceVariant = c(s.onSurfaceVariant),
-        surfaceTint = c(s.primary),
-        inverseSurface = c(s.inverseSurface), inverseOnSurface = c(s.inverseOnSurface),
-        error = c(s.error), onError = c(s.onError),
-        errorContainer = c(s.errorContainer), onErrorContainer = c(s.onErrorContainer),
-        outline = c(s.outline), outlineVariant = c(s.outlineVariant),
-        scrim = c(s.scrim),
-        surfaceBright = c(s.surfaceBright), surfaceDim = c(s.surfaceDim),
-        surfaceContainer = c(s.surfaceContainer), surfaceContainerHigh = c(s.surfaceContainerHigh),
-        surfaceContainerHighest = c(s.surfaceContainerHighest),
-        surfaceContainerLow = c(s.surfaceContainerLow),
-        surfaceContainerLowest = c(s.surfaceContainerLowest),
-        primaryFixed = c(s.primaryFixed), primaryFixedDim = c(s.primaryFixedDim),
-        onPrimaryFixed = c(s.onPrimaryFixed), onPrimaryFixedVariant = c(s.onPrimaryFixedVariant),
-        secondaryFixed = c(s.secondaryFixed), secondaryFixedDim = c(s.secondaryFixedDim),
-        onSecondaryFixed = c(s.onSecondaryFixed), onSecondaryFixedVariant = c(s.onSecondaryFixedVariant),
-        tertiaryFixed = c(s.tertiaryFixed), tertiaryFixedDim = c(s.tertiaryFixedDim),
-        onTertiaryFixed = c(s.onTertiaryFixed), onTertiaryFixedVariant = c(s.onTertiaryFixedVariant),
-    )
-    val inked = if (dark && deepenForWallpaper) {
-        // Deepen the dark neutrals toward ink: near-black background, stepped containers,
-        // brighter outlines so cards stay legible against the darkness.
-        built.copy(
-            background = Color(0xFF0B0E13),
-            surface = Color(0xFF0B0E13),
-            surfaceDim = Color(0xFF0B0E13),
-            surfaceBright = Color(0xFF2E3B47),
-            surfaceContainerLowest = Color(0xFF05080B),
-            surfaceContainerLow = Color(0xFF12181F),
-            surfaceContainer = Color(0xFF161E26),
-            surfaceContainerHigh = Color(0xFF1F2833),
-            surfaceContainerHighest = Color(0xFF29333F),
-            outline = Color(0xFF8B99A8),
+internal fun vividMonetScheme(monet: ColorScheme, dark: Boolean): ColorScheme {
+    val pHct = Hct.fromInt(monet.primary.toArgb())
+    val sHct = Hct.fromInt(monet.secondary.toArgb())
+    val tHct = Hct.fromInt(monet.tertiary.toArgb())
+    if (pHct.chroma < 8.0) return if (dark) monet.unbrown() else monet
+
+    fun hct(hue: Double, chroma: Double, tone: Double): Color =
+        Color(Hct.from(hue, chroma, tone).toInt())
+
+    val pHue = pHct.hue
+    val sHue = sHct.hue
+    val tHue = tHct.hue
+    val pChroma = max(76.0, min(pHct.chroma * 1.5, 100.0))
+    val sChroma = max(48.0, min(sHct.chroma * 1.5, 72.0))
+    val tChroma = max(64.0, min(tHct.chroma * 1.5, 92.0))
+
+    val boosted = if (dark) {
+        monet.copy(
+            primary = hct(pHue, pChroma, 82.0),
+            onPrimary = hct(pHue, pChroma, 10.0),
+            primaryContainer = hct(pHue, pChroma, 34.0),
+            onPrimaryContainer = hct(pHue, pChroma, 96.0),
+            primaryFixed = hct(pHue, pChroma, 90.0),
+            primaryFixedDim = hct(pHue, pChroma, 82.0),
+            onPrimaryFixed = hct(pHue, pChroma, 10.0),
+            onPrimaryFixedVariant = hct(pHue, pChroma, 26.0),
+            secondary = hct(sHue, sChroma, 82.0),
+            onSecondary = hct(sHue, sChroma, 10.0),
+            secondaryContainer = hct(sHue, sChroma, 30.0),
+            onSecondaryContainer = hct(sHue, sChroma, 96.0),
+            secondaryFixed = hct(sHue, sChroma, 90.0),
+            secondaryFixedDim = hct(sHue, sChroma, 82.0),
+            onSecondaryFixed = hct(sHue, sChroma, 10.0),
+            tertiary = hct(tHue, tChroma, 82.0),
+            onTertiary = hct(tHue, tChroma, 10.0),
+            tertiaryContainer = hct(tHue, tChroma, 34.0),
+            onTertiaryContainer = hct(tHue, tChroma, 96.0),
+            tertiaryFixed = hct(tHue, tChroma, 90.0),
+            tertiaryFixedDim = hct(tHue, tChroma, 82.0),
+            onTertiaryFixed = hct(tHue, tChroma, 10.0),
+            background = hct(pHue, 12.0, 4.0),
+            onBackground = hct(pHue, 6.0, 97.0),
+            surface = hct(pHue, 12.0, 4.0),
+            onSurface = hct(pHue, 6.0, 97.0),
+            surfaceDim = hct(pHue, 12.0, 4.0),
+            surfaceBright = hct(pHue, 48.0, 32.0),
+            surfaceVariant = hct(pHue, 42.0, 22.0),
+            onSurfaceVariant = hct(pHue, 20.0, 86.0),
+            surfaceTint = hct(pHue, pChroma, 82.0),
+            surfaceContainerLowest = hct(pHue, 10.0, 2.0),
+            surfaceContainerLow = hct(pHue, 28.0, 10.0),
+            surfaceContainer = hct(pHue, 38.0, 15.0),
+            surfaceContainerHigh = hct(pHue, 46.0, 21.0),
+            surfaceContainerHighest = hct(pHue, 52.0, 27.0),
+            outline = hct(pHue, 36.0, 68.0),
+            outlineVariant = hct(pHue, 40.0, 36.0),
         )
-    } else built
-    return if (dark) inked.unbrown() else inked
+    } else {
+        monet.copy(
+            primary = hct(pHue, pChroma, 36.0),
+            onPrimary = Color.White,
+            primaryContainer = hct(pHue, pChroma, 82.0),
+            onPrimaryContainer = hct(pHue, pChroma, 8.0),
+            primaryFixed = hct(pHue, pChroma, 88.0),
+            primaryFixedDim = hct(pHue, pChroma, 78.0),
+            onPrimaryFixed = hct(pHue, pChroma, 8.0),
+            onPrimaryFixedVariant = hct(pHue, pChroma, 24.0),
+            secondary = hct(sHue, sChroma, 36.0),
+            onSecondary = Color.White,
+            secondaryContainer = hct(sHue, sChroma, 82.0),
+            onSecondaryContainer = hct(sHue, sChroma, 8.0),
+            tertiary = hct(tHue, tChroma, 36.0),
+            onTertiary = Color.White,
+            tertiaryContainer = hct(tHue, tChroma, 82.0),
+            onTertiaryContainer = hct(tHue, tChroma, 8.0),
+            background = hct(pHue, 10.0, 98.0),
+            onBackground = hct(pHue, 12.0, 8.0),
+            surface = hct(pHue, 10.0, 98.0),
+            onSurface = hct(pHue, 12.0, 8.0),
+            surfaceBright = hct(pHue, 10.0, 98.0),
+            surfaceDim = hct(pHue, 32.0, 82.0),
+            surfaceVariant = hct(pHue, 40.0, 84.0),
+            onSurfaceVariant = hct(pHue, 26.0, 24.0),
+            surfaceTint = hct(pHue, pChroma, 36.0),
+            surfaceContainerLowest = hct(pHue, 6.0, 100.0),
+            surfaceContainerLow = hct(pHue, 26.0, 93.0),
+            surfaceContainer = hct(pHue, 36.0, 88.0),
+            surfaceContainerHigh = hct(pHue, 44.0, 83.0),
+            surfaceContainerHighest = hct(pHue, 50.0, 78.0),
+            outline = hct(pHue, 32.0, 40.0),
+            outlineVariant = hct(pHue, 36.0, 66.0),
+        )
+    }
+    return if (dark) boosted.unbrown() else boosted
 }
 
 /**
@@ -373,6 +394,28 @@ private fun animateColorScheme(target: ColorScheme): ColorScheme = ColorScheme(
     onTertiaryFixedVariant = target.onTertiaryFixedVariant.animatedRole(),
 )
 
+/** Active Monet primary color when Dynamic Color is enabled, or null on the fixed brand theme. */
+val LocalMonetSeed = staticCompositionLocalOf<Color?> { null }
+
+/**
+ * Gently harmonizes a semantic color toward the active Monet palette (Material's [Blend.harmonize]
+ * shifts hue up to 15° while preserving distinctiveness, plus a slight chroma lift so macro bars
+ * sit naturally beside vivid Monet cards). Returns [this] unchanged when Dynamic Color is off.
+ */
+@Composable
+fun Color.harmonizedWithMonet(): Color {
+    val seed = LocalMonetSeed.current ?: return this
+    return remember(this, seed) {
+        val blended = Blend.harmonize(this.toArgb(), seed.toArgb())
+        val hct = Hct.fromInt(blended)
+        Color(Hct.from(hct.hue, (hct.chroma + 8.0).coerceAtMost(64.0), hct.tone).toInt())
+    }
+}
+
+/** Semantic accent for [this] metric, subtly harmonized with the active Monet palette. */
+@Composable
+fun Metric.harmonizedAccent(): Color = accent.harmonizedWithMonet()
+
 @Composable
 fun SustenanceTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -380,24 +423,14 @@ fun SustenanceTheme(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val target = remember(darkTheme, dynamicColor) {
-        // Wallpaper-derived (Monet) palettes run through the scheme generator so their neutrals
-        // follow the wallpaper hue; dark wallpaper schemes are then inked toward near-black.
-        // Without dynamic color the brand palettes stay exactly as authored.
-        if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val wallpaper: Int? = runCatching {
-                WallpaperManager.getInstance(context)
-                    .getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
-                    ?.primaryColor
-                    ?.toArgb()
-            }.getOrNull()
-            if (wallpaper != null) {
-                schemeFromSeed(Color(wallpaper), darkTheme, deepenForWallpaper = true)
-            } else if (darkTheme) {
-                dynamicDarkColorScheme(context).unbrown()
-            } else {
-                dynamicLightColorScheme(context)
-            }
+    val configuration = LocalConfiguration.current
+    val useMonet = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val target = remember(darkTheme, useMonet, configuration) {
+        // Follow Android's actual Monet palette (like Kestrel) rather than raw WallpaperManager
+        // primaryColor, then boost surface/container chroma so cards and menus stay vivid.
+        if (useMonet) {
+            val monet = if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            vividMonetScheme(monet, darkTheme)
         } else if (darkTheme) {
             BrandDark.unbrown()
         } else {
@@ -406,11 +439,14 @@ fun SustenanceTheme(
     }
     val colors = animateColorScheme(target)
     val typography = remember { buildExpressiveTypography() }
-    MaterialExpressiveTheme(
-        colorScheme = colors,
-        typography = typography,
-        shapes = ExpressiveShapesScale,
-        motionScheme = MotionScheme.expressive(),
-        content = content,
-    )
+    val monetSeed = if (useMonet) colors.primary else null
+    CompositionLocalProvider(LocalMonetSeed provides monetSeed) {
+        MaterialExpressiveTheme(
+            colorScheme = colors,
+            typography = typography,
+            shapes = ExpressiveShapesScale,
+            motionScheme = MotionScheme.expressive(),
+            content = content,
+        )
+    }
 }

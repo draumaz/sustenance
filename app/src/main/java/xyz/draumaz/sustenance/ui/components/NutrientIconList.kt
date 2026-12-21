@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import xyz.draumaz.sustenance.data.Metric
+import xyz.draumaz.sustenance.ui.theme.harmonizedAccent
 import xyz.draumaz.sustenance.util.FoodNutrients
 import xyz.draumaz.sustenance.data.formatValue
 
@@ -48,7 +49,7 @@ private fun NutrientIconItem(metric: Metric, value: Double, modifier: Modifier =
         Icon(
             imageVector = metric.icon,
             contentDescription = metric.title(),
-            tint = metric.accent,
+            tint = metric.harmonizedAccent(),
             modifier = Modifier.size(14.dp)
         )
         Spacer(Modifier.padding(horizontal = 1.dp))

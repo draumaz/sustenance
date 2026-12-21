@@ -53,6 +53,7 @@ import xyz.draumaz.sustenance.ui.components.ReadableWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import xyz.draumaz.sustenance.data.Metric
+import xyz.draumaz.sustenance.ui.theme.harmonizedAccent
 import xyz.draumaz.sustenance.data.parseDecimal
 import xyz.draumaz.sustenance.ui.theme.GoogleSansFlexRoundedFontFamily
 import xyz.draumaz.sustenance.ui.components.withBoldAmounts
@@ -201,11 +202,12 @@ private fun GoalSection(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        val accent = metric.harmonizedAccent()
                         Box(
-                            Modifier.size(40.dp).clip(CircleShape).background(metric.accent.copy(alpha = 0.2f)),
+                            Modifier.size(40.dp).clip(CircleShape).background(accent.copy(alpha = 0.2f)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(metric.icon, null, tint = metric.accent, modifier = Modifier.size(22.dp))
+                            Icon(metric.icon, null, tint = accent, modifier = Modifier.size(22.dp))
                         }
                         Spacer(Modifier.width(16.dp))
                         Column(Modifier.weight(1f)) {

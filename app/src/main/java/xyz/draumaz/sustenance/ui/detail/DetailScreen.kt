@@ -117,6 +117,8 @@ import xyz.draumaz.sustenance.data.SettingsRepository
 import xyz.draumaz.sustenance.data.HealthConnectManager
 import xyz.draumaz.sustenance.data.Metric
 import xyz.draumaz.sustenance.data.MetricDetail
+import xyz.draumaz.sustenance.ui.theme.harmonizedAccent
+import xyz.draumaz.sustenance.ui.theme.harmonizedWithMonet
 import xyz.draumaz.sustenance.data.RecordRow
 import xyz.draumaz.sustenance.ui.DetailViewModel
 import xyz.draumaz.sustenance.util.FoodNutrients
@@ -738,14 +740,17 @@ private fun HeaderCard(d: MetricDetail, onEditGoal: () -> Unit) {
     val progress = if (goal > 0) (todayValue / goal).coerceIn(0f, 1f) else 0f
     val isOver = goal > 0 && todayValue > goal
     
+    val baseAccent = d.metric.harmonizedAccent()
+    val overRed = Color(0xFFAB6161).harmonizedWithMonet()
+    val warnRed = Color(0xFFEF5350).harmonizedWithMonet()
     val accent = when {
         d.metric.moreIsBetter -> {
-            if (isOver) d.metric.accent
-            else lerp(Color(0xFFEF5350), d.metric.accent, progress)
+            if (isOver) baseAccent
+            else lerp(warnRed, baseAccent, progress)
         }
         else -> {
-            if (isOver) Color(0xFFAB6161)
-            else lerp(d.metric.accent, Color(0xFFEF5350), progress)
+            if (isOver) overRed
+            else lerp(baseAccent, warnRed, progress)
         }
     }
     Card(
@@ -838,7 +843,7 @@ private fun ChartCard(d: MetricDetail, selectedIndex: Int?, onSelectedIndexChang
         Box(Modifier.fillMaxWidth().height(200.dp).padding(24.dp)) {
             LineChart(
                 points = d.points, 
-                color = d.metric.accent, 
+                color = d.metric.harmonizedAccent(), 
                 modifier = Modifier.fillMaxSize(), 
                 unit = stringResource(d.metric.unitRes),
                 goal = d.goal,

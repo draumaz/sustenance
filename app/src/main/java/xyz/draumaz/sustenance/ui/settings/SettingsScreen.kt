@@ -673,6 +673,8 @@ fun SettingsScreen(
                         ExposedDropdownMenu(
                             expanded = providerMenuExpanded,
                             onDismissRequest = { providerMenuExpanded = false },
+                            shape = MaterialTheme.shapes.large,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         ) {
                             AiProviders.ALL.forEach { option ->
                                 DropdownMenuItem(

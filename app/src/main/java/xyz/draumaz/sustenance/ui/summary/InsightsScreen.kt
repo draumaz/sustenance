@@ -91,6 +91,8 @@ import xyz.draumaz.sustenance.ui.components.withBoldAmounts
 import xyz.draumaz.sustenance.ui.theme.GoogleSansFlexRoundedFontFamily
 import xyz.draumaz.sustenance.util.DaySummaryText
 import xyz.draumaz.sustenance.data.Metric
+import xyz.draumaz.sustenance.ui.theme.harmonizedAccent
+import xyz.draumaz.sustenance.ui.theme.harmonizedWithMonet
 import xyz.draumaz.sustenance.data.WeeklyStat
 import xyz.draumaz.sustenance.data.formatValue
 import xyz.draumaz.sustenance.ui.components.GoalRing
@@ -408,14 +410,17 @@ private fun InsightCard(
     val isOver = stat.goal > 0 && currentVal > stat.goal
     val progress = stat.progress
     
+    val baseAccent = stat.metric.harmonizedAccent()
+    val overRed = Color(0xFFAB6161).harmonizedWithMonet()
+    val warnRed = Color(0xFFEF5350).harmonizedWithMonet()
     val accent = when {
         stat.metric.moreIsBetter -> {
-            if (isOver) stat.metric.accent
-            else lerp(Color(0xFFEF5350), stat.metric.accent, progress)
+            if (isOver) baseAccent
+            else lerp(warnRed, baseAccent, progress)
         }
         else -> {
-            if (isOver) Color(0xFFAB6161)
-            else lerp(stat.metric.accent, Color(0xFFEF5350), progress)
+            if (isOver) overRed
+            else lerp(baseAccent, warnRed, progress)
         }
     }
 
@@ -496,7 +501,7 @@ private fun DeltaChip(stat: WeeklyStat) {
     val delta = stat.deltaPercent
     val (icon, tint, label) = when {
         delta == null -> Triple(Icons.AutoMirrored.Rounded.TrendingFlat, MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.new_label))
-        delta >= 1f -> Triple(Icons.AutoMirrored.Rounded.TrendingUp, stat.metric.accent, stringResource(R.string.vs_yesterday, delta.roundToInt()))
+        delta >= 1f -> Triple(Icons.AutoMirrored.Rounded.TrendingUp, stat.metric.harmonizedAccent(), stringResource(R.string.vs_yesterday, delta.roundToInt()))
         delta <= -1f -> Triple(Icons.AutoMirrored.Rounded.TrendingDown, MaterialTheme.colorScheme.error, stringResource(R.string.vs_yesterday, delta.roundToInt()))
         else -> Triple(Icons.AutoMirrored.Rounded.TrendingFlat, MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.steady_label))
     }

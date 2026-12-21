@@ -55,6 +55,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import xyz.draumaz.sustenance.R
 import xyz.draumaz.sustenance.data.MetricSummary
+import xyz.draumaz.sustenance.ui.theme.harmonizedAccent
+import xyz.draumaz.sustenance.ui.theme.harmonizedWithMonet
 
 @Composable
 fun MetricCard(
@@ -66,7 +68,8 @@ fun MetricCard(
     selected: Boolean = false,
 ) {
     val view = LocalView.current
-    val accent = summary.metric.accent
+    val accent = summary.metric.harmonizedAccent()
+    val overFill = Color(0xFFAB6161).harmonizedWithMonet()
     val today = summary.spark.lastOrNull() ?: 0f
     val goal = summary.goal
     val locked = !summary.granted
@@ -92,7 +95,7 @@ fun MetricCard(
     )
 
     val fillColor = when {
-        isOver -> if (summary.metric.moreIsBetter) accent else Color(0xFFAB6161)
+        isOver -> if (summary.metric.moreIsBetter) accent else overFill
         else -> accent
     }
 
@@ -131,7 +134,7 @@ fun MetricItemContent(
     isCompact: Boolean = false,
     hasFill: Boolean = false
 ) {
-    val accent = summary.metric.accent
+    val accent = summary.metric.harmonizedAccent()
     val locked = !summary.granted
 
     val textShadow = Shadow(

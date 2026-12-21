@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import xyz.draumaz.sustenance.data.Metric
+import xyz.draumaz.sustenance.ui.theme.harmonizedAccent
 import xyz.draumaz.sustenance.data.formatValue
 import xyz.draumaz.sustenance.util.FoodNutrients
 
@@ -139,7 +140,7 @@ fun LedgerHeads(columns: LedgerColumns, modifier: Modifier = Modifier) {
         Icon(
             imageVector = metric.icon,
             contentDescription = metric.title(),
-            tint = metric.accent,
+            tint = metric.harmonizedAccent(),
             modifier = Modifier.size(IconSize),
         )
     }
