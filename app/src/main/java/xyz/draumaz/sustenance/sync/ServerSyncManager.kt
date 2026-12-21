@@ -86,6 +86,18 @@ class ServerSyncManager(
         _status.value = _status.value.copy(lastError = null)
     }
 
+    /**
+     * Runs an incremental sync only if at least [minIntervalMs] has elapsed since the last
+     * successful sync. Used on app resume so brief app switches don't burn battery or network.
+     */
+    suspend fun syncIfStale(minIntervalMs: Long = 60_000L): Result<SyncOutcome> {
+        val last = state.lastSyncEpochMs
+        if (last > 0L && System.currentTimeMillis() - last < minIntervalMs) {
+            return Result.success(SyncOutcome(0, 0))
+        }
+        return syncNow()
+    }
+
     /** Runs one push → pull cycle if sync is enabled and configured. */
     suspend fun syncNow(): Result<SyncOutcome> = mutex.withLock {
         val enabled = settings.syncServerEnabled.first()

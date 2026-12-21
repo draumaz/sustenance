@@ -37,6 +37,38 @@ relevant nutritional information to Health Connect.
 
 ---
 
+## Multi-device sync (`sustenance-server`)
+
+Health Connect stays local to each Android device. To keep nutrition logs, daily burned calories, and goals synced across multiple devices, you can self-host the lightweight Go + SQLite sync server in [`server/`](server/README.md).
+
+Add `sustenance-server` to an existing `docker-compose.yml` (or run [`server/docker-compose.yml`](server/docker-compose.yml) standalone):
+
+```yaml
+services:
+  sustenance-server:
+    build: https://github.com/draumaz/sustenance.git#feature-server:server
+    # Or, from a local clone:
+    # build: ./server
+    container_name: sustenance-sync-server
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # Generate with: openssl rand -hex 32
+      SUSTENANCE_AUTH_TOKEN: "${SUSTENANCE_AUTH_TOKEN}"
+      SUSTENANCE_PORT: "8080"
+      SUSTENANCE_DB_PATH: "/data/sustenance.db"
+    volumes:
+      - sustenance_data:/data
+
+volumes:
+  sustenance_data:
+```
+
+Start it with `docker compose up -d`, then in Sustenance on each device open **Settings → Sync server**, enter your server URL and `SUSTENANCE_AUTH_TOKEN`, tap **Test**, and **Sync now**.
+
+---
+
 ## Tech
 
 - Kotlin, Jetpack Compose, Material 3 (dynamic color)

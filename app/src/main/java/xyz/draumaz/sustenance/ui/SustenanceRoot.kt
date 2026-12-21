@@ -223,7 +223,8 @@ fun SustenanceRoot(
         }
     }
 
-    // Re-read grants every time we return to the app (e.g. after toggling in HC settings).
+    // Re-read grants every time we return to the app (e.g. after toggling in HC settings),
+    // and run a cooldown-throttled incremental server sync so meals logged on another device appear.
     LifecycleResumeEffect(Unit) {
         scope.launch {
             val next = manager.grantedPermissions()
@@ -231,6 +232,8 @@ fun SustenanceRoot(
                 granted = next
                 WidgetUpdateWorker.enqueue(currentContext)
             }
+            (currentContext.applicationContext as? xyz.draumaz.sustenance.SustenanceApp)
+                ?.serverSync?.syncIfStale()
         }
         onPauseOrDispose { }
     }

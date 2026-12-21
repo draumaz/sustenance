@@ -166,6 +166,11 @@ class DashboardViewModel(
         refreshJobs[offset] = viewModelScope.launch {
             if (showIndicator) _refreshing.value = true
             try {
+                // Explicit pull-to-refresh pulls fresh data from the sync server before reading HC.
+                if (showIndicator) {
+                    (getApplication<Application>() as? xyz.draumaz.sustenance.SustenanceApp)
+                        ?.serverSync?.syncNow()
+                }
                 fetchForOffset(offset)
             } finally {
                 _refreshing.value = false
