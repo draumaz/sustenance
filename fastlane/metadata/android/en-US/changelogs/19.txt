@@ -1,0 +1,3 @@
+* Self-hosted Docker Health Connect sync server (nutrition, daily burned calories, goals, and optional app settings) with a Material 3 Expressive web dashboard, calendar popover, and admin panel
+* Pull-to-refresh on Today and app resume now trigger incremental server syncs, with a live progress bar and Stop button in Settings
+* High-contrast Monet dynamic theming across cards and menus, with subtly harmonized macro bars

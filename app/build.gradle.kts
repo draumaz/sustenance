@@ -27,8 +27,8 @@ android {
         applicationId = "xyz.draumaz.sustenance"
         minSdk = 30
         targetSdk = 37
-        versionCode = 18
-        versionName = "1.9.8"
+        versionCode = 19
+        versionName = "1.9.9"
         vectorDrawables { useSupportLibrary = true }
     }
 
