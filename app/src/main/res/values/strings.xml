@@ -317,4 +317,30 @@
     <string name="about_credit_heartwood">Heartwood</string>
     <string name="about_credit_suffix">, a Health Connect viewer by Eason Huang.\n\nThe majority of new code was written with the help of Gemini, and refined for release with Claude.</string>
     <string name="support_kofi_button">Support on Ko-fi</string>
+    <!-- Health Connect Sync Server -->
+    <string name="section_sync_server">Sync server</string>
+    <string name="sync_server_enable">Sync across devices</string>
+    <string name="sync_server_enable_summary">Push and pull Health Connect records and goals through your self-hosted Docker server</string>
+    <string name="sync_server_url_label">Server URL</string>
+    <string name="sync_server_url_placeholder">https://sustenance.example.com</string>
+    <string name="sync_server_url_hint">Use HTTPS or a private network (LAN / Tailscale).</string>
+    <string name="sync_server_token_label">Auth token</string>
+    <string name="sync_server_token_placeholder">SUSTENANCE_AUTH_TOKEN</string>
+    <string name="sync_server_test">Test</string>
+    <string name="sync_server_testing">Testing…</string>
+    <string name="sync_server_connected">Connected (%1$d records)</string>
+    <string name="sync_server_failed">Connection failed: %1$s</string>
+    <string name="sync_server_sync_now">Sync now</string>
+    <string name="sync_server_syncing">Syncing…</string>
+    <string name="sync_server_full_resync">Full re-sync</string>
+    <string name="sync_server_synced_toast">Synced (%1$d pushed, %2$d pulled)</string>
+    <string name="sync_server_sync_error_toast">Sync failed: %1$s</string>
+    <string name="sync_server_last_synced">Last synced: %1$s</string>
+    <string name="sync_server_never_synced">Not synced yet</string>
+    <string name="sync_server_burn_permission">Allow burned-calorie sync</string>
+    <string name="sync_server_burn_permission_summary">Grant write access to Total Calories Burned so this device can pull watch burn data from the server</string>
+    <string name="sync_progress_reading">Reading Health Connect…</string>
+    <string name="sync_progress_pushing">Pushing %1$d / %2$d…</string>
+    <string name="sync_progress_pulling">Pulling %1$d / %2$d…</string>
+    <string name="sync_progress_pulling_indeterminate">Pulling %1$d records…</string>
 </resources>

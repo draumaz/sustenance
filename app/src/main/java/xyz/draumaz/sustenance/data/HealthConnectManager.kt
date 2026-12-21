@@ -9,14 +9,17 @@ import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.NutritionRecord
 import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
+import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
 import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ChangesTokenRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
+import androidx.health.connect.client.response.ChangesResponse
 import androidx.health.connect.client.time.TimeRangeFilter
 import androidx.health.connect.client.units.Energy
 import androidx.health.connect.client.units.Mass
+import java.util.UUID
 import xyz.draumaz.sustenance.util.FoodNutrients
 import xyz.draumaz.sustenance.R
 import xyz.draumaz.sustenance.util.runCatchingCancellable
@@ -89,11 +92,22 @@ class HealthConnectManager(internal val context: Context) {
     /** Permissions required for logging food. */
     val writePermissions: Set<String> = setOf(HealthPermission.getWritePermission(NutritionRecord::class))
 
+    /** Extra write permission needed to pull burned-calorie records from a sync server. */
+    val syncCaloriesWritePermission: String = HealthPermission.getWritePermission(TotalCaloriesBurnedRecord::class)
+
     /** Extra access requested only after data permissions are held (HC requires a separate step). */
     val extraPermissions: Set<String> = setOf(PERMISSION_READ_IN_BACKGROUND, PERMISSION_READ_HISTORY)
 
     /** Everything we request: the data types plus background + history access. */
     val permissions: Set<String> = metricPermissions + writePermissions + extraPermissions
+
+    /** Invoked after a local nutrition insert/delete so the sync worker can push immediately. */
+    @Volatile
+    var onLocalNutritionWritten: (() -> Unit)? = null
+
+    /** Invoked before deleting a nutrition record by HC ID so sync can enqueue a tombstone. */
+    @Volatile
+    var onLocalNutritionDeleted: ((hcRecordId: String) -> Unit)? = null
 
     fun availability(): Int = HealthConnectClient.getSdkStatus(context)
 
@@ -134,12 +148,16 @@ class HealthConnectManager(internal val context: Context) {
             sugar = Mass.grams((nutrients.sugar * servingCount).coerceAtLeast(0.0)),
             saturatedFat = Mass.grams((nutrients.saturatedFat * servingCount).coerceAtLeast(0.0)),
             sodium = Mass.milligrams((nutrients.sodium * servingCount).coerceAtLeast(0.0)),
-            metadata = Metadata.manualEntry(),
+            metadata = Metadata.manualEntry(
+                clientRecordId = "sustenance:${UUID.randomUUID()}",
+                clientRecordVersion = 1L,
+            ),
         )
         // Failures propagate unchanged so callers can tell a SecurityException (missing write
         // permission) apart from other errors.
         client.insertRecords(listOf(record))
         _localChanges.tryEmit(Unit)
+        onLocalNutritionWritten?.invoke()
     }
 
     /**
@@ -390,11 +408,59 @@ class HealthConnectManager(internal val context: Context) {
     // ---- Detail --------------------------------------------------------------------------------
 
     suspend fun deleteRecord(recordId: String) {
+        onLocalNutritionDeleted?.invoke(recordId)
         client.deleteRecords(
             recordType = NutritionRecord::class,
             recordIdsList = listOf(recordId),
             clientRecordIdsList = emptyList()
         )
+        _localChanges.tryEmit(Unit)
+        onLocalNutritionWritten?.invoke()
+    }
+
+    // ---- Sync helpers --------------------------------------------------------------------------
+
+    /** Reads every record of [type] across all available history (or 30 days without history grant). */
+    suspend fun readAllRecordsForSync(type: KClass<out Record>, hasHistoryPermission: Boolean): List<Record> {
+        val start = if (hasHistoryPermission) {
+            Instant.EPOCH
+        } else {
+            Instant.now().minus(Duration.ofDays(30))
+        }
+        return read(type, start, Instant.now())
+    }
+
+    suspend fun requestSyncChangesToken(types: Set<KClass<out Record>>): String =
+        client.getChangesToken(ChangesTokenRequest(types, emptySet()))
+
+    suspend fun getSyncChanges(token: String): ChangesResponse =
+        client.getChanges(token)
+
+    /** Upserts records pulled from a sync server in batches of 500. */
+    suspend fun upsertSyncedRecords(records: List<Record>) {
+        if (records.isEmpty()) return
+        records.chunked(500).forEach { batch ->
+            client.insertRecords(batch)
+        }
+        _localChanges.tryEmit(Unit)
+    }
+
+    /** Deletes synced records matching [recordIds] and/or [clientRecordIds]. */
+    suspend fun deleteSyncedRecords(
+        type: KClass<out Record>,
+        recordIds: List<String>,
+        clientRecordIds: List<String>,
+    ) {
+        if (recordIds.isEmpty() && clientRecordIds.isEmpty()) return
+        client.deleteRecords(
+            recordType = type,
+            recordIdsList = recordIds,
+            clientRecordIdsList = clientRecordIds,
+        )
+        _localChanges.tryEmit(Unit)
+    }
+
+    fun notifyExternalChange() {
         _localChanges.tryEmit(Unit)
     }
 

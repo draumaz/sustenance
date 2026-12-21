@@ -321,4 +321,30 @@
     <string name="about_credit_heartwood">Heartwood</string>
     <string name="about_credit_suffix">, приложении для просмотра данных Health Connect от Eason Huang.\n\nБольшая часть нового кода была написана с помощью Gemini и доработана к выпуску с помощью Claude.</string>
     <string name="support_kofi_button">Поддержать на Ko-fi</string>
+    <!-- Health Connect Sync Server -->
+    <string name="section_sync_server">Сервер синхронизации</string>
+    <string name="sync_server_enable">Синхронизация между устройствами</string>
+    <string name="sync_server_enable_summary">Отправка и получение записей Health Connect и целей через ваш Docker-сервер</string>
+    <string name="sync_server_url_label">URL сервера</string>
+    <string name="sync_server_url_placeholder">https://sustenance.example.com</string>
+    <string name="sync_server_url_hint">Используйте HTTPS или приватную сеть (LAN / Tailscale).</string>
+    <string name="sync_server_token_label">Токен доступа</string>
+    <string name="sync_server_token_placeholder">SUSTENANCE_AUTH_TOKEN</string>
+    <string name="sync_server_test">Проверить</string>
+    <string name="sync_server_testing">Проверка…</string>
+    <string name="sync_server_connected">Подключено (записей: %1$d)</string>
+    <string name="sync_server_failed">Ошибка подключения: %1$s</string>
+    <string name="sync_server_sync_now">Синхронизировать</string>
+    <string name="sync_server_syncing">Синхронизация…</string>
+    <string name="sync_server_full_resync">Полная синхронизация</string>
+    <string name="sync_server_synced_toast">Синхронизировано (отправлено: %1$d, получено: %2$d)</string>
+    <string name="sync_server_sync_error_toast">Ошибка синхронизации: %1$s</string>
+    <string name="sync_server_last_synced">Последняя синхронизация: %1$s</string>
+    <string name="sync_server_never_synced">Ещё не синхронизировано</string>
+    <string name="sync_server_burn_permission">Разрешить запись расхода калорий</string>
+    <string name="sync_server_burn_permission_summary">Разрешите запись потраченных калорий, чтобы получать данные с часов через сервер</string>
+    <string name="sync_progress_reading">Чтение Health Connect…</string>
+    <string name="sync_progress_pushing">Отправка %1$d / %2$d…</string>
+    <string name="sync_progress_pulling">Получение %1$d / %2$d…</string>
+    <string name="sync_progress_pulling_indeterminate">Получение записей: %1$d…</string>
 </resources>

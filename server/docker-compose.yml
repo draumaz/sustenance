@@ -1,0 +1,18 @@
+services:
+  sustenance-server:
+    build: .
+    image: sustenance-sync-server:latest
+    container_name: sustenance-sync-server
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # Generate a strong token, e.g.: openssl rand -hex 32
+      SUSTENANCE_AUTH_TOKEN: "${SUSTENANCE_AUTH_TOKEN:?Set SUSTENANCE_AUTH_TOKEN before starting}"
+      SUSTENANCE_PORT: "8080"
+      SUSTENANCE_DB_PATH: "/data/sustenance.db"
+    volumes:
+      - sustenance_data:/data
+
+volumes:
+  sustenance_data:

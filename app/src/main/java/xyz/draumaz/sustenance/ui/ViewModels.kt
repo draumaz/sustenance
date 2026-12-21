@@ -290,6 +290,10 @@ class SettingsViewModel(
     val apiKeyVerificationStatus = repository.apiKeyVerificationStatus.stateIn(viewModelScope, SharingStarted.Eagerly, VerificationStatus.IDLE)
     val geminiModel = repository.geminiModel.stateIn(viewModelScope, SharingStarted.Eagerly, GeminiManager.DEFAULT_MODEL)
     val geminiModelVerificationStatus = repository.geminiModelVerificationStatus.stateIn(viewModelScope, SharingStarted.Eagerly, VerificationStatus.IDLE)
+    val syncServerEnabled = repository.syncServerEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val syncServerUrl = repository.syncServerUrl.stateIn(viewModelScope, SharingStarted.Eagerly, "")
+    val syncServerToken = repository.syncServerToken.stateIn(viewModelScope, SharingStarted.Eagerly, "")
+    val syncServerVerificationStatus = repository.syncServerVerificationStatus.stateIn(viewModelScope, SharingStarted.Eagerly, VerificationStatus.IDLE)
 
     // Provider-aware AI settings. The per-provider flows are passed through as cold Flows because
     // the screen re-collects them whenever the chosen provider changes; only the provider itself
@@ -410,6 +414,22 @@ class SettingsViewModel(
 
     fun setGeminiModelVerificationStatus(status: VerificationStatus) {
         viewModelScope.launch { repository.setGeminiModelVerificationStatus(status) }
+    }
+
+    fun setSyncServerEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.setSyncServerEnabled(enabled) }
+    }
+
+    fun setSyncServerUrl(url: String) {
+        viewModelScope.launch { repository.setSyncServerUrl(url) }
+    }
+
+    fun setSyncServerToken(token: String) {
+        viewModelScope.launch { repository.setSyncServerToken(token) }
+    }
+
+    fun setSyncServerVerificationStatus(status: VerificationStatus) {
+        viewModelScope.launch { repository.setSyncServerVerificationStatus(status) }
     }
 
     companion object {

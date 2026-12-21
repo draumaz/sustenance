@@ -3,8 +3,10 @@ package xyz.draumaz.sustenance.data
 import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.goalsDataStore by preferencesDataStore(name = "sustenance_goals")
@@ -35,6 +37,11 @@ object GoalCatalog {
 class GoalsRepository(private val context: Context) {
 
     private fun key(metric: Metric) = floatPreferencesKey("goal_${metric.key}")
+    private val updatedAtKey = longPreferencesKey("goals_updated_at")
+
+    /** Invoked after a local user edit so the sync worker can push updated goals. */
+    @Volatile
+    var onLocalGoalsChanged: (() -> Unit)? = null
 
     val goals: Flow<Map<Metric, Float>> = context.goalsDataStore.data.map { prefs ->
         GoalCatalog.metrics.associateWith { metric ->
@@ -42,11 +49,41 @@ class GoalsRepository(private val context: Context) {
         }
     }
 
+    suspend fun goalsSnapshot(): Pair<Map<Metric, Float>, Long> {
+        val prefs = context.goalsDataStore.data.first()
+        val map = GoalCatalog.metrics.associateWith { metric ->
+            prefs[key(metric)] ?: GoalCatalog.defaults.getValue(metric)
+        }
+        return map to (prefs[updatedAtKey] ?: 0L)
+    }
+
     suspend fun setGoal(metric: Metric, value: Float) {
-        context.goalsDataStore.edit { prefs -> prefs[key(metric)] = value }
+        context.goalsDataStore.edit { prefs ->
+            prefs[key(metric)] = value
+            prefs[updatedAtKey] = System.currentTimeMillis()
+        }
+        onLocalGoalsChanged?.invoke()
     }
 
     suspend fun setGoals(values: Map<Metric, Float>) {
-        context.goalsDataStore.edit { prefs -> values.forEach { (metric, value) -> prefs[key(metric)] = value } }
+        context.goalsDataStore.edit { prefs ->
+            values.forEach { (metric, value) -> prefs[key(metric)] = value }
+            prefs[updatedAtKey] = System.currentTimeMillis()
+        }
+        onLocalGoalsChanged?.invoke()
+    }
+
+    /** Applies goals pulled from the sync server if they are newer than the local copy. */
+    suspend fun applySyncedGoals(values: Map<Metric, Float>, updatedAtEpochMs: Long): Boolean {
+        var applied = false
+        context.goalsDataStore.edit { prefs ->
+            val localUpdated = prefs[updatedAtKey] ?: 0L
+            if (updatedAtEpochMs >= localUpdated) {
+                values.forEach { (metric, value) -> prefs[key(metric)] = value }
+                prefs[updatedAtKey] = updatedAtEpochMs
+                applied = true
+            }
+        }
+        return applied
     }
 }

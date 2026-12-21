@@ -49,6 +49,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.BurstMode
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.History
@@ -57,9 +58,11 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Scale
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -83,6 +86,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -157,6 +161,13 @@ import xyz.draumaz.sustenance.ui.SettingsViewModel
 import kotlinx.coroutines.launch
 import androidx.core.net.toUri
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.PermissionController
+import xyz.draumaz.sustenance.sync.ServerSyncWorker
+import xyz.draumaz.sustenance.sync.SyncPhase
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 private const val AUTHOR_URL = "https://github.com/draumaz"
 private const val REPO_URL = "https://github.com/draumaz/sustenance"
@@ -848,6 +859,309 @@ fun SettingsScreen(
         }
     }
 
+    val syncSection: @Composable () -> Unit = {
+        SectionLabel(stringResource(R.string.section_sync_server))
+        SettingsCard {
+            val syncEnabled by vm.syncServerEnabled.collectAsStateWithLifecycle()
+            val syncUrl by vm.syncServerUrl.collectAsStateWithLifecycle()
+            val syncToken by vm.syncServerToken.collectAsStateWithLifecycle()
+            val syncVerifyStatus by vm.syncServerVerificationStatus.collectAsStateWithLifecycle()
+            val syncStatus by appContext.serverSync.status.collectAsStateWithLifecycle()
+
+            var tempUrl by remember { mutableStateOf<String?>(null) }
+            var tempToken by remember { mutableStateOf<String?>(null) }
+            var tokenVisible by remember { mutableStateOf(false) }
+            var testingConnection by remember { mutableStateOf(false) }
+            var hasBurnWritePermission by remember { mutableStateOf(true) }
+
+            val burnPerm = appContext.healthConnect.syncCaloriesWritePermission
+            val burnPermLauncher = rememberLauncherForActivityResult(
+                PermissionController.createRequestPermissionResultContract()
+            ) { granted ->
+                hasBurnWritePermission = burnPerm in granted
+            }
+
+            // Android 17 (API 37) requires ACCESS_LOCAL_NETWORK to reach LAN IPs (e.g. 192.168.x.x).
+            val localNetworkPerm = "android.permission.ACCESS_LOCAL_NETWORK"
+            val needsLocalNetworkPerm = Build.VERSION.SDK_INT >= 37
+            var hasLocalNetworkPerm by remember {
+                mutableStateOf(
+                    !needsLocalNetworkPerm ||
+                        androidx.core.content.ContextCompat.checkSelfPermission(context, localNetworkPerm) ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                )
+            }
+            val localNetworkLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                hasLocalNetworkPerm = granted
+            }
+
+            LaunchedEffect(syncEnabled) {
+                if (syncEnabled) {
+                    val granted = runCatching { appContext.healthConnect.grantedPermissions() }.getOrDefault(emptySet())
+                    hasBurnWritePermission = burnPerm in granted
+                    if (needsLocalNetworkPerm && !hasLocalNetworkPerm) {
+                        localNetworkLauncher.launch(localNetworkPerm)
+                    }
+                }
+            }
+
+            ToggleRow(
+                icon = Icons.Rounded.CloudSync,
+                title = stringResource(R.string.sync_server_enable),
+                subtitle = stringResource(R.string.sync_server_enable_summary),
+                checked = syncEnabled,
+                onToggle = {
+                    val next = !syncEnabled
+                    vm.setSyncServerEnabled(next)
+                    if (next) {
+                        ServerSyncWorker.ensurePeriodicScheduled(context)
+                    } else {
+                        ServerSyncWorker.cancelPeriodic(context)
+                    }
+                }
+            )
+
+            RevealedRows(visible = syncEnabled) {
+                val activeUrl = (tempUrl ?: syncUrl).trim()
+                val activeToken = (tempToken ?: syncToken).trim()
+
+                OutlinedTextField(
+                    value = tempUrl ?: syncUrl,
+                    onValueChange = {
+                        tempUrl = it
+                        vm.setSyncServerUrl(it)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.sync_server_url_label)) },
+                    placeholder = { Text(stringResource(R.string.sync_server_url_placeholder)) },
+                    supportingText = { Text(stringResource(R.string.sync_server_url_hint)) },
+                )
+
+                OutlinedTextField(
+                    value = tempToken ?: syncToken,
+                    onValueChange = {
+                        tempToken = it
+                        vm.setSyncServerToken(it)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.sync_server_token_label)) },
+                    placeholder = { Text(stringResource(R.string.sync_server_token_placeholder)) },
+                    visualTransformation = if (tokenVisible) androidx.compose.ui.text.input.VisualTransformation.None
+                        else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { tokenVisible = !tokenVisible }) {
+                            Icon(
+                                if (tokenVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = null,
+                            )
+                        }
+                    },
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilledTonalButton(
+                        enabled = !testingConnection && activeUrl.isNotEmpty() && activeToken.isNotEmpty(),
+                        onClick = {
+                            if (needsLocalNetworkPerm && !hasLocalNetworkPerm) {
+                                localNetworkLauncher.launch(localNetworkPerm)
+                                return@FilledTonalButton
+                            }
+                            testingConnection = true
+                            scope.launch {
+                                appContext.serverSync.testConnection(activeUrl, activeToken).fold(
+                                    onSuccess = { ping ->
+                                        vm.setSyncServerVerificationStatus(VerificationStatus.SUCCESS)
+                                        Toast.makeText(
+                                            context,
+                                            appContext.getString(R.string.sync_server_connected, ping.recordCount),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    },
+                                    onFailure = { err ->
+                                        vm.setSyncServerVerificationStatus(VerificationStatus.ERROR)
+                                        Toast.makeText(
+                                            context,
+                                            appContext.getString(R.string.sync_server_failed, err.localizedMessage ?: "error"),
+                                            Toast.LENGTH_LONG,
+                                        ).show()
+                                    },
+                                )
+                                testingConnection = false
+                            }
+                        }
+                    ) {
+                        if (testingConnection) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.sync_server_testing))
+                        } else {
+                            if (syncVerifyStatus == VerificationStatus.SUCCESS) {
+                                Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Text(stringResource(R.string.sync_server_test))
+                        }
+                    }
+
+                    FilledTonalButton(
+                        enabled = !syncStatus.syncing && activeUrl.isNotEmpty() && activeToken.isNotEmpty(),
+                        onClick = {
+                            scope.launch {
+                                appContext.serverSync.syncNow().fold(
+                                    onSuccess = { out ->
+                                        Toast.makeText(
+                                            context,
+                                            appContext.getString(R.string.sync_server_synced_toast, out.pushed, out.pulled),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    },
+                                    onFailure = { err ->
+                                        Toast.makeText(
+                                            context,
+                                            appContext.getString(R.string.sync_server_sync_error_toast, err.localizedMessage ?: "error"),
+                                            Toast.LENGTH_LONG,
+                                        ).show()
+                                    },
+                                )
+                            }
+                        }
+                    ) {
+                        if (syncStatus.syncing) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.sync_server_syncing))
+                        } else {
+                            Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.sync_server_sync_now))
+                        }
+                    }
+                }
+
+                AnimatedVisibility(visible = syncStatus.syncing) {
+                    val progress = syncStatus.progress
+                    val progressLabel = when (progress?.phase) {
+                        SyncPhase.PUSHING -> stringResource(
+                            R.string.sync_progress_pushing,
+                            progress.current,
+                            progress.total ?: progress.current,
+                        )
+                        SyncPhase.PULLING -> if (progress.total != null && progress.total > 0) {
+                            stringResource(R.string.sync_progress_pulling, progress.current, progress.total)
+                        } else {
+                            stringResource(R.string.sync_progress_pulling_indeterminate, progress.current)
+                        }
+                        else -> stringResource(R.string.sync_progress_reading)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val total = progress?.total
+                        if (total != null && total > 0) {
+                            val fraction = (progress.current.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                            LinearProgressIndicator(
+                                progress = { fraction },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                        Text(
+                            text = progressLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val lastText = if (syncStatus.lastSyncEpochMs > 0L) {
+                        val fmt = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
+                            .withZone(ZoneId.systemDefault())
+                        stringResource(R.string.sync_server_last_synced, fmt.format(Instant.ofEpochMilli(syncStatus.lastSyncEpochMs)))
+                    } else {
+                        stringResource(R.string.sync_server_never_synced)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = lastText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        syncStatus.lastError?.let { err ->
+                            Text(
+                                text = err,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                    TextButton(
+                        enabled = !syncStatus.syncing && activeUrl.isNotEmpty() && activeToken.isNotEmpty(),
+                        onClick = {
+                            appContext.serverSync.resetSyncState()
+                            scope.launch {
+                                appContext.serverSync.syncNow().fold(
+                                    onSuccess = { out ->
+                                        Toast.makeText(
+                                            context,
+                                            appContext.getString(R.string.sync_server_synced_toast, out.pushed, out.pulled),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    },
+                                    onFailure = { err ->
+                                        Toast.makeText(
+                                            context,
+                                            appContext.getString(R.string.sync_server_sync_error_toast, err.localizedMessage ?: "error"),
+                                            Toast.LENGTH_LONG,
+                                        ).show()
+                                    },
+                                )
+                            }
+                        }
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.sync_server_full_resync))
+                    }
+                }
+
+                if (!hasBurnWritePermission) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
+                    SettingRow(
+                        icon = Icons.Rounded.HealthAndSafety,
+                        title = stringResource(R.string.sync_server_burn_permission),
+                        subtitle = stringResource(R.string.sync_server_burn_permission_summary),
+                        onClick = { burnPermLauncher.launch(setOf(burnPerm)) },
+                    )
+                }
+            }
+        }
+    }
+
     val aboutSection: @Composable () -> Unit = {
         SectionLabel(stringResource(R.string.section_about))
         SettingsCard {
@@ -986,12 +1300,14 @@ fun SettingsScreen(
                                 aiSection()
                             }
                             SettingsColumn(Modifier.weight(1f)) {
+                                syncSection()
                                 appSection()
                                 aboutSection()
                             }
                         } else {
                             SettingsColumn(Modifier.weight(1f)) {
                                 aiSection()
+                                syncSection()
                                 appSection()
                                 aboutSection()
                             }
@@ -1017,6 +1333,7 @@ fun SettingsScreen(
                     }
                     SettingsColumn(Modifier.weight(1f)) {
                         aiSection()
+                        syncSection()
                         appSection()
                         aboutSection()
                     }
@@ -1038,6 +1355,7 @@ fun SettingsScreen(
                     item { SettingsColumn { loggingSection() } }
                     item { SettingsColumn { fastingSection() } }
                     item { SettingsColumn { aiSection() } }
+                    item { SettingsColumn { syncSection() } }
                     item { SettingsColumn { appSection() } }
                     item { SettingsColumn { aboutSection() } }
                 }

@@ -46,6 +46,7 @@ private val apiKeyKey = stringPreferencesKey("api_key")
 private val openRouterApiKeyKey = stringPreferencesKey("openrouter_api_key")
 private val openAiApiKeyKey = stringPreferencesKey("openai_api_key")
 private val anthropicApiKeyKey = stringPreferencesKey("anthropic_api_key")
+private val syncServerTokenKey = stringPreferencesKey("sync_server_token")
 private val aiProviderKey = stringPreferencesKey("ai_provider")
 
 // The Gemini API key lives in its own file so it can be excluded from backups (see
@@ -100,6 +101,9 @@ class SettingsRepository(private val context: Context) {
     private val pinnedHistoryItemsKey = stringSetPreferencesKey("pinned_history_items")
     private val goalSetupPendingKey = booleanPreferencesKey("goal_setup_pending")
     private val goalSetupDeferredKey = booleanPreferencesKey("goal_setup_deferred")
+    private val syncServerEnabledKey = booleanPreferencesKey("sync_server_enabled")
+    private val syncServerUrlKey = stringPreferencesKey("sync_server_url")
+    private val syncServerVerificationStatusKey = stringPreferencesKey("sync_server_verification_status")
 
     val dynamicColor: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
         prefs[dynamicColorKey] ?: false
@@ -243,6 +247,46 @@ class SettingsRepository(private val context: Context) {
 
     val pinnedHistoryItems: Flow<Set<String>> = context.settingsDataStore.data.map { prefs ->
         prefs[pinnedHistoryItemsKey] ?: emptySet()
+    }
+
+    val syncServerEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[syncServerEnabledKey] ?: false
+    }
+
+    val syncServerUrl: Flow<String> = context.settingsDataStore.data.map { prefs ->
+        prefs[syncServerUrlKey] ?: ""
+    }
+
+    val syncServerToken: Flow<String> = context.secretsDataStore.data.map { prefs ->
+        prefs[syncServerTokenKey] ?: ""
+    }
+
+    val syncServerVerificationStatus: Flow<VerificationStatus> = context.settingsDataStore.data.map { prefs ->
+        VerificationStatus.fromStored(prefs[syncServerVerificationStatusKey])
+    }
+
+    suspend fun setSyncServerEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs -> prefs[syncServerEnabledKey] = enabled }
+    }
+
+    suspend fun setSyncServerUrl(url: String) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[syncServerUrlKey] = url.trim()
+            prefs[syncServerVerificationStatusKey] = VerificationStatus.IDLE.name.lowercase()
+        }
+    }
+
+    suspend fun setSyncServerToken(token: String) {
+        context.secretsDataStore.edit { prefs -> prefs[syncServerTokenKey] = token.trim() }
+        context.settingsDataStore.edit { prefs ->
+            prefs[syncServerVerificationStatusKey] = VerificationStatus.IDLE.name.lowercase()
+        }
+    }
+
+    suspend fun setSyncServerVerificationStatus(status: VerificationStatus) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[syncServerVerificationStatusKey] = status.name.lowercase()
+        }
     }
 
     suspend fun setDynamicColor(enabled: Boolean) {
