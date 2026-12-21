@@ -430,6 +430,59 @@ class HealthConnectManager(internal val context: Context) {
         return read(type, start, Instant.now())
     }
 
+    /**
+     * Aggregates [TotalCaloriesBurnedRecord] into one daily total per local calendar day.
+     * Collapses 100k+ minute-level watch samples into ~365 daily rows for fast cross-device sync.
+     */
+    suspend fun readDailyBurnTotalsForSync(hasHistoryPermission: Boolean): Map<LocalDate, Double> {
+        val today = LocalDate.now(zone)
+        if (!hasHistoryPermission) {
+            return readDailyBurnRange(today.minusDays(30), today.plusDays(1))
+        }
+        val out = linkedMapOf<LocalDate, Double>()
+        var emptyYears = 0
+        var windowEnd = today.plusDays(1)
+        repeat(10) {
+            val windowStart = windowEnd.minusYears(1)
+            val chunk = readDailyBurnRange(windowStart, windowEnd)
+            if (chunk.isEmpty()) {
+                emptyYears++
+                if (emptyYears >= 2) return out
+            } else {
+                emptyYears = 0
+                out.putAll(chunk)
+            }
+            windowEnd = windowStart
+        }
+        return out
+    }
+
+    /** Aggregates [TotalCaloriesBurnedRecord] for a specific set of changed local dates. */
+    suspend fun readDailyBurnTotalsForDates(dates: Set<LocalDate>): Map<LocalDate, Double> {
+        if (dates.isEmpty()) return emptyMap()
+        val minDate = dates.min()
+        val maxDate = dates.max()
+        return readDailyBurnRange(minDate, maxDate.plusDays(1)).filterKeys { it in dates }
+    }
+
+    private suspend fun readDailyBurnRange(startDate: LocalDate, endExclusive: LocalDate): Map<LocalDate, Double> {
+        val buckets = client.aggregateGroupByPeriod(
+            AggregateGroupByPeriodRequest(
+                metrics = setOf(TotalCaloriesBurnedRecord.ENERGY_TOTAL),
+                timeRangeFilter = TimeRangeFilter.between(startDate.atStartOfDay(), endExclusive.atStartOfDay()),
+                timeRangeSlicer = Period.ofDays(1),
+            )
+        )
+        val out = linkedMapOf<LocalDate, Double>()
+        for (bucket in buckets) {
+            val kcal = bucket.result[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories ?: continue
+            if (kcal > 0.0) {
+                out[bucket.startTime.toLocalDate()] = kcal
+            }
+        }
+        return out
+    }
+
     suspend fun requestSyncChangesToken(types: Set<KClass<out Record>>): String =
         client.getChangesToken(ChangesTokenRequest(types, emptySet()))
 

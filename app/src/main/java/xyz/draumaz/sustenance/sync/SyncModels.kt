@@ -11,13 +11,63 @@ import org.json.JSONArray
 import org.json.JSONObject
 import xyz.draumaz.sustenance.data.Metric
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlin.math.roundToLong
 
 object SyncModels {
     const val RECORD_TYPE_NUTRITION = "nutrition"
     const val RECORD_TYPE_TOTAL_CALORIES_BURNED = "total_calories_burned"
     const val RECORD_TYPE_GOALS = "goals"
     const val GOALS_SYNC_ID = "sustenance:goals"
+    const val DAILY_BURN_PREFIX = "sustenance:burn:day:"
+
+    /**
+     * Builds a single coalesced daily [TotalCaloriesBurnedRecord] sync payload for [date].
+     * Timestamps stay strictly within the local calendar day (never spanning midnight) so Health
+     * Connect always includes the record in daily aggregate queries.
+     */
+    fun dailyBurnToSyncRecord(
+        date: LocalDate,
+        kcal: Double,
+        zone: ZoneId = ZoneId.systemDefault(),
+        deviceId: String,
+        now: Instant = Instant.now(),
+    ): SyncRecord {
+        val today = now.atZone(zone).toLocalDate()
+        val dayStart = date.atTime(0, 1).atZone(zone).toInstant()
+        val dayEnd = date.atTime(23, 59).atZone(zone).toInstant()
+        val start = if (date == today && now.isBefore(dayStart)) {
+            date.atStartOfDay(zone).toInstant()
+        } else {
+            dayStart
+        }
+        val end = if (date == today) {
+            val clamped = if (now.isAfter(dayEnd)) dayEnd else now
+            if (clamped.isAfter(start)) clamped else start.plusSeconds(1)
+        } else {
+            dayEnd
+        }
+        // Round to 0.1 kcal so trivial floating-point jitter doesn't cause redundant server bumps.
+        val roundedKcal = (kcal * 10.0).roundToLong() / 10.0
+        val payload = JSONObject().apply {
+            put("start_time", start.toString())
+            put("end_time", end.toString())
+            put("start_zone_offset", zone.rules.getOffset(start).id)
+            put("end_zone_offset", zone.rules.getOffset(end).id)
+            put("energy_kcal", roundedKcal)
+        }
+        return SyncRecord(
+            syncId = "$DAILY_BURN_PREFIX$date",
+            recordType = RECORD_TYPE_TOTAL_CALORIES_BURNED,
+            payload = payload,
+            deleted = false,
+            version = 1L,
+            originDeviceId = deviceId,
+            updatedAt = now.toString(),
+        )
+    }
 
     /**
      * Canonical cross-device identifier for a Health Connect [record]. Records created by

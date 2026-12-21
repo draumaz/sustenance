@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -167,5 +168,57 @@ func TestGoalsLastWriteWins(t *testing.T) {
 	_ = json.NewDecoder(res.Body).Decode(&pushResp)
 	if pushResp.Accepted != 0 {
 		t.Fatalf("expected stale goals update to be rejected, got accepted=%d", pushResp.Accepted)
+	}
+}
+
+func TestGzipPushAndPull(t *testing.T) {
+	srv := newTestServer(t)
+
+	var gzBuf bytes.Buffer
+	gzw := gzip.NewWriter(&gzBuf)
+	_ = json.NewEncoder(gzw).Encode(PushRequest{
+		DeviceID: "device-a",
+		Upserts: []SyncRecord{{
+			SyncID:     "sustenance:burn:day:2026-12-20",
+			RecordType: RecordTypeTotalCaloriesBurned,
+			Payload:    json.RawMessage(`{"energy_kcal":2250}`),
+			Version:    1,
+		}},
+	})
+	_ = gzw.Close()
+
+	pushReq := httptest.NewRequest("POST", "/v1/sync/push", &gzBuf)
+	pushReq.Header.Set("Authorization", "Bearer test-secret")
+	pushReq.Header.Set("Content-Type", "application/json")
+	pushReq.Header.Set("Content-Encoding", "gzip")
+	pushReq.Header.Set("Accept-Encoding", "gzip")
+	pushRec := httptest.NewRecorder()
+	srv.ServeHTTP(pushRec, pushReq)
+	if pushRec.Code != http.StatusOK {
+		t.Fatalf("gzip push failed: %d %s", pushRec.Code, pushRec.Body.String())
+	}
+	if pushRec.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("expected gzip push response")
+	}
+
+	pullReq := httptest.NewRequest("GET", "/v1/sync/pull?since=0&exclude_device=device-b", nil)
+	pullReq.Header.Set("Authorization", "Bearer test-secret")
+	pullReq.Header.Set("Accept-Encoding", "gzip")
+	pullRec := httptest.NewRecorder()
+	srv.ServeHTTP(pullRec, pullReq)
+	if pullRec.Code != http.StatusOK || pullRec.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("expected 200 gzip pull response, got %d %q", pullRec.Code, pullRec.Header().Get("Content-Encoding"))
+	}
+	gzr, err := gzip.NewReader(pullRec.Body)
+	if err != nil {
+		t.Fatalf("gzip reader: %v", err)
+	}
+	defer gzr.Close()
+	var pulled PullResponse
+	if err := json.NewDecoder(gzr).Decode(&pulled); err != nil {
+		t.Fatalf("decode gzip pull: %v", err)
+	}
+	if len(pulled.Records) != 1 || pulled.Records[0].SyncID != "sustenance:burn:day:2026-12-20" {
+		t.Fatalf("unexpected gzip pull: %+v", pulled)
 	}
 }

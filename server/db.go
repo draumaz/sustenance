@@ -239,8 +239,8 @@ func (s *Store) Push(deviceID string, upserts []SyncRecord, deletes []SyncDelete
 }
 
 func (s *Store) Pull(since int64, limit int, excludeDevice string) (records []SyncRecord, nextSeq int64, hasMore bool, err error) {
-	if limit <= 0 || limit > 1000 {
-		limit = 500
+	if limit <= 0 || limit > 2000 {
+		limit = 2000
 	}
 	excludeDevice = strings.TrimSpace(excludeDevice)
 

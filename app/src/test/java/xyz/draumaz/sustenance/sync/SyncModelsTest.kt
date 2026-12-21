@@ -16,6 +16,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import xyz.draumaz.sustenance.data.Metric
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
 
 /**
@@ -134,5 +136,22 @@ class SyncModelsTest {
         assertEquals(2, resp.records.size)
         assertFalse(resp.records[0].deleted)
         assertTrue(resp.records[1].deleted)
+    }
+
+    @Test
+    fun `dailyBurnToSyncRecord stays within the local day and round-trips as autoRecorded`() {
+        val zone = ZoneId.of("America/Los_Angeles")
+        val date = LocalDate.of(2026, 12, 19)
+        val now = Instant.parse("2026-12-20T20:00:00Z")
+        val rec = SyncModels.dailyBurnToSyncRecord(date, 2345.67, zone, "pixel", now)
+
+        assertEquals("sustenance:burn:day:2026-12-19", rec.syncId)
+        assertEquals(SyncModels.RECORD_TYPE_TOTAL_CALORIES_BURNED, rec.recordType)
+        val restored = SyncModels.jsonToCaloriesBurned(rec.syncId, 1L, rec.payload!!)
+        assertNotNull(restored)
+        assertEquals(2345.7, restored!!.energy.inKilocalories, 0.01)
+        assertEquals(date, restored.startTime.atZone(zone).toLocalDate())
+        assertEquals(date, restored.endTime.atZone(zone).toLocalDate())
+        assertEquals(Metadata.RECORDING_METHOD_AUTOMATICALLY_RECORDED, restored.metadata.recordingMethod)
     }
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"compress/gzip"
 	"crypto/subtle"
 	"encoding/json"
 	"io"
@@ -52,40 +53,40 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		header := r.Header.Get("Authorization")
 		if !strings.HasPrefix(header, "Bearer ") {
-			writeJSON(w, http.StatusUnauthorized, ErrorResponse{Error: "missing bearer token"})
+			writeJSON(w, r, http.StatusUnauthorized, ErrorResponse{Error: "missing bearer token"})
 			return
 		}
 		token := strings.TrimPrefix(header, "Bearer ")
 		if subtle.ConstantTimeCompare([]byte(token), []byte(s.authToken)) != 1 {
-			writeJSON(w, http.StatusUnauthorized, ErrorResponse{Error: "invalid bearer token"})
+			writeJSON(w, r, http.StatusUnauthorized, ErrorResponse{Error: "invalid bearer token"})
 			return
 		}
 		next(w, r)
 	}
 }
 
-func (s *Server) handleRoot(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{
+func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, r, http.StatusOK, map[string]string{
 		"service": "sustenance-sync-server",
 		"status":  "ok",
 		"version": ServerVersion,
 	})
 }
 
-func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, r, http.StatusOK, map[string]string{
 		"status":  "ok",
 		"version": ServerVersion,
 	})
 }
 
-func (s *Server) handlePing(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
 	count, latestSeq, err := s.store.Stats()
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, ErrorResponse{Error: err.Error()})
+		writeJSON(w, r, http.StatusInternalServerError, ErrorResponse{Error: err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, PingResponse{
+	writeJSON(w, r, http.StatusOK, PingResponse{
 		Status:      "ok",
 		Version:     ServerVersion,
 		RecordCount: count,
@@ -94,18 +95,27 @@ func (s *Server) handlePing(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handlePush(w http.ResponseWriter, r *http.Request) {
-	body := io.LimitReader(r.Body, maxPushBodyBytes)
+	var reader io.Reader = io.LimitReader(r.Body, maxPushBodyBytes)
+	if strings.EqualFold(strings.TrimSpace(r.Header.Get("Content-Encoding")), "gzip") {
+		gz, err := gzip.NewReader(reader)
+		if err != nil {
+			writeJSON(w, r, http.StatusBadRequest, ErrorResponse{Error: "invalid gzip body: " + err.Error()})
+			return
+		}
+		defer gz.Close()
+		reader = io.LimitReader(gz, maxPushBodyBytes)
+	}
 	var req PushRequest
-	if err := json.NewDecoder(body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: "invalid JSON body: " + err.Error()})
+	if err := json.NewDecoder(reader).Decode(&req); err != nil {
+		writeJSON(w, r, http.StatusBadRequest, ErrorResponse{Error: "invalid JSON body: " + err.Error()})
 		return
 	}
 	accepted, latestSeq, err := s.store.Push(req.DeviceID, req.Upserts, req.Deletes)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error()})
+		writeJSON(w, r, http.StatusBadRequest, ErrorResponse{Error: err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, PushResponse{
+	writeJSON(w, r, http.StatusOK, PushResponse{
 		Accepted:  accepted,
 		LatestSeq: latestSeq,
 	})
@@ -117,7 +127,7 @@ func (s *Server) handlePull(w http.ResponseWriter, r *http.Request) {
 	if raw := q.Get("since"); raw != "" {
 		v, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || v < 0 {
-			writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: "invalid since parameter"})
+			writeJSON(w, r, http.StatusBadRequest, ErrorResponse{Error: "invalid since parameter"})
 			return
 		}
 		since = v
@@ -126,7 +136,7 @@ func (s *Server) handlePull(w http.ResponseWriter, r *http.Request) {
 	if raw := q.Get("limit"); raw != "" {
 		v, err := strconv.Atoi(raw)
 		if err != nil || v <= 0 {
-			writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: "invalid limit parameter"})
+			writeJSON(w, r, http.StatusBadRequest, ErrorResponse{Error: "invalid limit parameter"})
 			return
 		}
 		limit = v
@@ -135,18 +145,29 @@ func (s *Server) handlePull(w http.ResponseWriter, r *http.Request) {
 
 	records, nextSeq, hasMore, err := s.store.Pull(since, limit, excludeDevice)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, ErrorResponse{Error: err.Error()})
+		writeJSON(w, r, http.StatusInternalServerError, ErrorResponse{Error: err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, PullResponse{
+	writeJSON(w, r, http.StatusOK, PullResponse{
 		Records: records,
 		NextSeq: nextSeq,
 		HasMore: hasMore,
 	})
 }
 
-func writeJSON(w http.ResponseWriter, status int, payload any) {
+func writeJSON(w http.ResponseWriter, r *http.Request, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Add("Vary", "Accept-Encoding")
+	if r != nullRequest && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		w.Header().Set("Content-Encoding", "gzip")
+		w.WriteHeader(status)
+		gz := gzip.NewWriter(w)
+		_ = json.NewEncoder(gz).Encode(payload)
+		_ = gz.Close()
+		return
+	}
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(payload)
 }
+
+var nullRequest *http.Request = nil

@@ -5,13 +5,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import xyz.draumaz.sustenance.util.AiProviders
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 
 /**
  * Plain HttpURLConnection client for the Sustenance Docker sync server. Mirrors the zero-extra-dep
- * style of [xyz.draumaz.sustenance.util.AiAnalyzers].
+ * style of [xyz.draumaz.sustenance.util.AiAnalyzers], with gzip compression on push and pull.
  */
 class SyncApiClient(
     baseUrl: String,
@@ -46,17 +49,24 @@ class SyncApiClient(
                 connection.connectTimeout = 15_000
                 connection.readTimeout = 60_000
                 connection.setRequestProperty("Accept", "application/json")
+                connection.setRequestProperty("Accept-Encoding", "gzip")
                 if (authToken.isNotBlank()) {
                     connection.setRequestProperty("Authorization", "Bearer $authToken")
                 }
                 if (jsonBody != null) {
+                    val compressed = gzipBytes(jsonBody.toByteArray(Charsets.UTF_8))
                     connection.doOutput = true
                     connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                    connection.outputStream.use { it.write(jsonBody.toByteArray(Charsets.UTF_8)) }
+                    connection.setRequestProperty("Content-Encoding", "gzip")
+                    connection.outputStream.use { it.write(compressed) }
                 }
                 val code = connection.responseCode
-                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-                val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                val rawStream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val text = rawStream?.let { stream ->
+                    val isGzip = connection.contentEncoding.orEmpty().contains("gzip", ignoreCase = true)
+                    val decoded = if (isGzip) GZIPInputStream(stream) else stream
+                    decoded.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                }.orEmpty()
                 if (code !in 200..299) {
                     val msg = runCatching { JSONObject(text).optString("error") }.getOrNull()
                         ?.takeIf { it.isNotBlank() } ?: "HTTP $code"
@@ -71,4 +81,10 @@ class SyncApiClient(
                 connection.disconnect()
             }
         }
+
+    private fun gzipBytes(input: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream()
+        GZIPOutputStream(out).use { it.write(input) }
+        return out.toByteArray()
+    }
 }

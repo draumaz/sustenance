@@ -19,6 +19,8 @@ import xyz.draumaz.sustenance.data.GoalsRepository
 import xyz.draumaz.sustenance.data.HealthConnectManager
 import xyz.draumaz.sustenance.data.SettingsRepository
 import xyz.draumaz.sustenance.widget.WidgetUpdateWorker
+import java.time.LocalDate
+import java.time.ZoneId
 
 enum class SyncPhase { READING, PUSHING, PULLING }
 
@@ -140,28 +142,47 @@ class ServerSyncManager(
 
         if (readableTypes.isNotEmpty()) {
             val hasHistory = HealthConnectManager.PERMISSION_READ_HISTORY in granted
+            val canReadNutrition = NutritionRecord::class in readableTypes
+            val canReadBurn = TotalCaloriesBurnedRecord::class in readableTypes
+            val zone = ZoneId.systemDefault()
             val currentToken = state.hcChangesToken
             if (currentToken == null) {
                 // First sync or after reset: request token first so concurrent writes aren't missed,
-                // then scan all available history.
+                // then scan all nutrition logs + coalesced daily calorie-burn totals.
                 nextToken = healthConnect.requestSyncChangesToken(readableTypes)
-                for (type in readableTypes) {
-                    val all = healthConnect.readAllRecordsForSync(type, hasHistory)
+                if (canReadNutrition) {
+                    val all = healthConnect.readAllRecordsForSync(NutritionRecord::class, hasHistory)
                     collectForPush(all, deviceId, upserts, mappingsToSave)
+                }
+                if (canReadBurn) {
+                    val dailyBurns = healthConnect.readDailyBurnTotalsForSync(hasHistory)
+                    dailyBurns.forEach { (date, kcal) ->
+                        upserts += SyncModels.dailyBurnToSyncRecord(date, kcal, zone, deviceId)
+                    }
                 }
             } else {
                 var token: String = currentToken
                 var expired = false
+                val changedBurnDates = mutableSetOf<LocalDate>()
                 do {
                     val resp = healthConnect.getSyncChanges(token)
                     if (resp.changesTokenExpired) {
                         expired = true
                         break
                     }
-                    val changedRecords = mutableListOf<Record>()
+                    val changedNutrition = mutableListOf<Record>()
                     resp.changes.forEach { change ->
                         when (change) {
-                            is UpsertionChange -> changedRecords += change.record
+                            is UpsertionChange -> when (val rec = change.record) {
+                                is NutritionRecord -> changedNutrition += rec
+                                is TotalCaloriesBurnedRecord -> {
+                                    // Skip daily burn buckets pulled from another device to avoid echo loops.
+                                    val cid = rec.metadata.clientRecordId.orEmpty()
+                                    if (!cid.startsWith(SyncModels.DAILY_BURN_PREFIX)) {
+                                        changedBurnDates += rec.startTime.atZone(zone).toLocalDate()
+                                    }
+                                }
+                            }
                             is DeletionChange -> {
                                 val mapped = state.lookupByHcId(change.recordId)
                                 if (mapped != null) {
@@ -171,17 +192,28 @@ class ServerSyncManager(
                             }
                         }
                     }
-                    collectForPush(changedRecords, deviceId, upserts, mappingsToSave)
+                    collectForPush(changedNutrition, deviceId, upserts, mappingsToSave)
                     token = resp.nextChangesToken
                 } while (resp.hasMore)
 
                 if (expired) {
                     nextToken = healthConnect.requestSyncChangesToken(readableTypes)
-                    for (type in readableTypes) {
-                        val all = healthConnect.readAllRecordsForSync(type, hasHistory)
+                    if (canReadNutrition) {
+                        val all = healthConnect.readAllRecordsForSync(NutritionRecord::class, hasHistory)
                         collectForPush(all, deviceId, upserts, mappingsToSave)
                     }
+                    if (canReadBurn) {
+                        val dailyBurns = healthConnect.readDailyBurnTotalsForSync(hasHistory)
+                        dailyBurns.forEach { (date, kcal) ->
+                            upserts += SyncModels.dailyBurnToSyncRecord(date, kcal, zone, deviceId)
+                        }
+                    }
                 } else {
+                    if (canReadBurn && changedBurnDates.isNotEmpty()) {
+                        healthConnect.readDailyBurnTotalsForDates(changedBurnDates).forEach { (date, kcal) ->
+                            upserts += SyncModels.dailyBurnToSyncRecord(date, kcal, zone, deviceId)
+                        }
+                    }
                     nextToken = token
                 }
             }
@@ -334,7 +366,7 @@ class ServerSyncManager(
 
     companion object {
         private const val TAG = "ServerSyncManager"
-        private const val PUSH_BATCH_SIZE = 300
-        private const val PULL_PAGE_SIZE = 500
+        private const val PUSH_BATCH_SIZE = 500
+        private const val PULL_PAGE_SIZE = 2000
     }
 }
