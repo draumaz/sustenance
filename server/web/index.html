@@ -1,0 +1,1004 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark light" />
+  <title>Sustenance</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,500,1,0&display=swap" rel="stylesheet" />
+
+  <script type="module" src="https://cdn.jsdelivr.net/npm/@m3e/web@2.15.1/dist/theme.js/+esm"></script>
+  <script type="module" src="https://cdn.jsdelivr.net/npm/@m3e/web@2.15.1/dist/button.js/+esm"></script>
+  <script type="module" src="https://cdn.jsdelivr.net/npm/@m3e/web@2.15.1/dist/icon-button.js/+esm"></script>
+  <script type="module" src="https://cdn.jsdelivr.net/npm/@m3e/web@2.15.1/dist/loading-indicator.js/+esm"></script>
+
+  <style>
+    :root {
+      color-scheme: dark light;
+      --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+      --bg: #0c1412;
+      --surface-section: #192421;
+      --surface-tile: #111a18;
+      --surface-high: #23302c;
+      --on-surface: #e4eee9;
+      --on-surface-muted: #9eb0a8;
+      --primary: #4be8c8;
+      --outline: #2e3d38;
+      --over-red: #ab6161;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root:not([data-theme="dark"]) {
+        --bg: #f3fbf7;
+        --surface-section: #dcebe4;
+        --surface-tile: #eaf4ef;
+        --surface-high: #d2e4dc;
+        --on-surface: #141d1a;
+        --on-surface-muted: #4a5c55;
+        --primary: #006d5b;
+        --outline: #b8cbc3;
+      }
+    }
+
+    :root[data-theme="light"] {
+      --bg: #f3fbf7;
+      --surface-section: #dcebe4;
+      --surface-tile: #eaf4ef;
+      --surface-high: #d2e4dc;
+      --on-surface: #141d1a;
+      --on-surface-muted: #4a5c55;
+      --primary: #006d5b;
+      --outline: #b8cbc3;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--on-surface);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    m3e-theme {
+      display: block;
+      min-height: 100vh;
+    }
+
+    .shell {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 28px 20px 56px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    #dashboardRoot {
+      display: grid;
+      grid-template-columns: minmax(0, 520px);
+      justify-content: center;
+      align-items: start;
+      gap: 22px;
+    }
+
+    @media (min-width: 880px) {
+      #dashboardRoot {
+        grid-template-columns: minmax(0, 500px) minmax(0, 380px);
+      }
+      .meals-column {
+        position: sticky;
+        top: 20px;
+      }
+    }
+
+    .metrics-column {
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    .meals-empty {
+      padding: 24px 12px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--on-surface-muted);
+    }
+
+    /* Top header matching Sustenance Today */
+    .top-bar {
+      display: grid;
+      grid-template-columns: 44px 1fr 44px;
+      align-items: center;
+      padding: 0;
+    }
+
+    .title-stack {
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .eyebrow {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--primary);
+      letter-spacing: 0.01em;
+      background: none;
+      border: none;
+      cursor: pointer;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-family: inherit;
+    }
+
+    .eyebrow:hover { background: color-mix(in srgb, var(--primary) 12%, transparent); }
+
+    .app-title {
+      margin: 0;
+      font-size: 32px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+    }
+
+    .day-nav {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .day-chip {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--on-surface-muted);
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--surface-section);
+      border: 1px solid var(--outline);
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .day-chip:hover { color: var(--on-surface); }
+
+    .icon-btn {
+      width: 40px;
+      height: 40px;
+      border-radius: 999px;
+      border: none;
+      background: transparent;
+      color: var(--on-surface-muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 160ms ease, color 160ms ease, transform 160ms ease;
+    }
+
+    .icon-btn:hover { background: var(--surface-section); color: var(--on-surface); }
+    .icon-btn:active { transform: scale(0.92); }
+    .icon-btn:disabled { opacity: 0.35; pointer-events: none; }
+
+    .ms {
+      font-family: "Material Symbols Rounded";
+      font-size: 20px;
+      line-height: 1;
+      font-variation-settings: "FILL" 1, "wght" 500, "GRAD" 0, "opsz" 24;
+      user-select: none;
+    }
+
+    /* Section cards (ENERGY, MACROS, MICROS) */
+    .section-card {
+      background: var(--surface-section);
+      border-radius: 32px;
+      padding: 20px 18px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .section-label {
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--primary);
+      padding-left: 6px;
+      margin-bottom: 4px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    /* MetricCard progress bar tile */
+    .metric-tile {
+      position: relative;
+      height: 56px;
+      border-radius: 20px;
+      background: var(--surface-tile);
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      padding: 0 14px;
+      gap: 12px;
+    }
+
+    .metric-fill {
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 0%;
+      border-radius: 20px 0 0 20px;
+      transition: width 550ms cubic-bezier(0.34, 1.35, 0.64, 1), background-color 300ms ease;
+      pointer-events: none;
+    }
+
+    .metric-fill.full { border-radius: 20px; }
+
+    .metric-badge {
+      position: relative;
+      z-index: 1;
+      width: 32px;
+      height: 32px;
+      flex: 0 0 32px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: color-mix(in srgb, #000 28%, transparent);
+      color: #fff;
+    }
+
+    .metric-badge .ms { font-size: 18px; }
+
+    .metric-text {
+      position: relative;
+      z-index: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    .metric-name {
+      font-size: 12px;
+      font-weight: 600;
+      color: rgba(255, 255, 255, 0.9);
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .metric-val {
+      font-size: 14px;
+      font-weight: 800;
+      color: #ffffff;
+      text-shadow: 0 1px 8px rgba(0, 0, 0, 0.75);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    :root[data-theme="light"] .metric-tile:not(.has-fill) .metric-name {
+      color: var(--on-surface-muted);
+      text-shadow: none;
+    }
+
+    :root[data-theme="light"] .metric-tile:not(.has-fill) .metric-val {
+      color: var(--on-surface);
+      text-shadow: none;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root:not([data-theme="dark"]) .metric-tile:not(.has-fill) .metric-name {
+        color: var(--on-surface-muted);
+        text-shadow: none;
+      }
+      :root:not([data-theme="dark"]) .metric-tile:not(.has-fill) .metric-val {
+        color: var(--on-surface);
+        text-shadow: none;
+      }
+    }
+
+    /* Meals list */
+    .meal-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: 18px;
+      background: var(--surface-tile);
+    }
+
+    .meal-main {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .meal-name {
+      font-size: 14px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .meal-meta {
+      font-size: 12px;
+      color: var(--on-surface-muted);
+    }
+
+    .meal-kcal {
+      font-size: 14px;
+      font-weight: 800;
+      color: #c49a6c;
+      white-space: nowrap;
+    }
+
+    .footer-meta {
+      text-align: center;
+      font-size: 12px;
+      color: var(--on-surface-muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding-top: 4px;
+    }
+
+    .link-btn {
+      background: none;
+      border: none;
+      color: var(--primary);
+      font-weight: 700;
+      font-size: 12px;
+      cursor: pointer;
+      font-family: inherit;
+      padding: 4px 8px;
+      border-radius: 8px;
+    }
+
+    .link-btn:hover { background: color-mix(in srgb, var(--primary) 12%, transparent); }
+
+    .loading-wrap {
+      display: flex;
+      justify-content: center;
+      padding: 36px 0;
+    }
+
+    /* Auth dialog (native <dialog> with light dismiss) */
+    dialog.auth-dialog {
+      border: 1px solid var(--outline);
+      border-radius: 28px;
+      background: var(--surface-section);
+      color: var(--on-surface);
+      padding: 24px;
+      max-width: 400px;
+      width: calc(100% - 32px);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+
+    dialog.auth-dialog::backdrop {
+      background: rgba(0, 0, 0, 0.6);
+      backdrop-filter: blur(6px);
+    }
+
+    .auth-dialog h2 {
+      margin: 0 0 8px;
+      font-size: 20px;
+      font-weight: 800;
+    }
+
+    .auth-dialog p {
+      margin: 0 0 16px;
+      font-size: 13px;
+      color: var(--on-surface-muted);
+      line-height: 1.45;
+    }
+
+    .token-input {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 14px;
+      border: 1px solid var(--outline);
+      background: var(--surface-tile);
+      color: var(--on-surface);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      outline: none;
+      margin-bottom: 12px;
+    }
+
+    .token-input:focus { border-color: var(--primary); }
+
+    .auth-error {
+      color: #ff8a80;
+      font-size: 12px;
+      font-weight: 600;
+      margin: -4px 0 12px;
+      min-height: 16px;
+    }
+
+    .auth-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    /* Calendar popover anchored right below the Today pill */
+    .cal-popover {
+      margin: 0;
+      position: fixed;
+      inset: auto;
+      border: 1px solid var(--outline);
+      border-radius: 28px;
+      background: var(--surface-section);
+      color: var(--on-surface);
+      padding: 18px;
+      width: min(320px, calc(100vw - 24px));
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+      transform-origin: top center;
+      opacity: 0;
+      transform: translateY(-10px) scale(0.95);
+      transition:
+        opacity 180ms cubic-bezier(0.2, 0, 0, 1),
+        transform 200ms cubic-bezier(0.2, 0, 0, 1),
+        overlay 200ms allow-discrete,
+        display 200ms allow-discrete;
+    }
+
+    .cal-popover:popover-open {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      transition:
+        opacity 180ms ease-out,
+        transform 220ms cubic-bezier(0.2, 0.9, 0.3, 1.08),
+        overlay 220ms allow-discrete,
+        display 220ms allow-discrete;
+    }
+
+    @starting-style {
+      .cal-popover:popover-open {
+        opacity: 0;
+        transform: translateY(-10px) scale(0.95);
+      }
+    }
+
+    .cal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+
+    .cal-title {
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+    }
+
+    .cal-weekdays, .cal-grid {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 4px;
+      text-align: center;
+    }
+
+    .cal-weekdays {
+      margin-bottom: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--on-surface-muted);
+    }
+
+    .cal-day {
+      height: 38px;
+      border-radius: 14px;
+      border: 1.5px solid transparent;
+      background: transparent;
+      color: var(--on-surface);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      cursor: pointer;
+      padding: 0;
+      transition: background 140ms ease, transform 140ms ease;
+    }
+
+    .cal-day:hover:not(:disabled) { background: var(--surface-high); }
+    .cal-day:active:not(:disabled) { transform: scale(0.92); }
+    .cal-day:disabled { opacity: 0.28; cursor: default; }
+    .cal-day.is-today { border-color: var(--primary); }
+    .cal-day.is-selected {
+      background: var(--primary);
+      color: #00382e;
+    }
+
+    .cal-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 999px;
+      background: var(--primary);
+    }
+
+    .cal-day.is-selected .cal-dot { background: #00382e; }
+    .cal-dot.empty { visibility: hidden; }
+
+    .cal-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 14px;
+    }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <m3e-theme id="m3eTheme" color="#006D5B" scheme="auto" strong-focus>
+    <main class="shell">
+      <header class="top-bar">
+        <button class="icon-btn" id="themeBtn" title="Toggle light/dark theme" aria-label="Toggle theme">
+          <span class="ms" id="themeIcon">contrast</span>
+        </button>
+        <div class="title-stack">
+          <button class="eyebrow" id="eyebrowBtn" title="Jump to Today">Today</button>
+          <h1 class="app-title">Sustenance</h1>
+        </div>
+        <button class="icon-btn" id="refreshBtn" title="Refresh" aria-label="Refresh">
+          <span class="ms">refresh</span>
+        </button>
+      </header>
+
+      <div class="day-nav">
+        <button class="icon-btn" id="prevDayBtn" title="Previous day" aria-label="Previous day">
+          <span class="ms">chevron_left</span>
+        </button>
+        <button class="day-chip" id="dateChip">Today</button>
+        <button class="icon-btn" id="nextDayBtn" title="Next day" aria-label="Next day" disabled>
+          <span class="ms">chevron_right</span>
+        </button>
+      </div>
+
+      <div id="loadingWrap" class="loading-wrap hidden">
+        <m3e-loading-indicator></m3e-loading-indicator>
+      </div>
+
+      <div id="dashboardRoot"></div>
+
+      <footer class="footer-meta">
+        <span id="serverMeta">Sustenance Sync Server</span>
+        <button class="link-btn" id="changeTokenBtn">Auth token</button>
+      </footer>
+    </main>
+
+    <div class="cal-popover" id="calPopover" popover="auto">
+      <div class="cal-header">
+        <button class="icon-btn" id="calPrevMonth" title="Previous month" aria-label="Previous month">
+          <span class="ms">chevron_left</span>
+        </button>
+        <div class="cal-title" id="calTitle">Month</div>
+        <button class="icon-btn" id="calNextMonth" title="Next month" aria-label="Next month">
+          <span class="ms">chevron_right</span>
+        </button>
+      </div>
+      <div class="cal-weekdays">
+        <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
+      </div>
+      <div class="cal-grid" id="calGrid"></div>
+      <div class="cal-footer">
+        <button class="link-btn" id="calTodayBtn">Jump to Today</button>
+        <button class="link-btn" id="calCloseBtn">Close</button>
+      </div>
+    </div>
+
+    <dialog class="auth-dialog" id="authDialog" closedby="any">
+      <form id="authForm" method="dialog">
+        <h2>Connect to Sustenance</h2>
+        <p>Enter your <code>SUSTENANCE_AUTH_TOKEN</code> to view your synced Health Connect dashboard.</p>
+        <input id="tokenInput" class="token-input" type="password" placeholder="SUSTENANCE_AUTH_TOKEN" autocomplete="current-password" required />
+        <div id="authError" class="auth-error"></div>
+        <div class="auth-actions">
+          <m3e-button variant="filled" type="submit">Connect</m3e-button>
+        </div>
+      </form>
+    </dialog>
+  </m3e-theme>
+
+  <script>
+    const TOKEN_KEY = "sustenance_sync_token";
+    const THEME_KEY = "sustenance_web_theme";
+
+    const METRICS = {
+      total_calories:  { title: "Total energy",    unit: "kcal", icon: "bolt",           accent: "#B37B7B", moreIsBetter: true },
+      caloric_balance: { title: "Caloric balance", unit: "kcal", icon: "balance",        accent: "#7B9E7B", moreIsBetter: true },
+      food:            { title: "Food",            unit: "kcal", icon: "restaurant",     accent: "#C49A6C", moreIsBetter: false },
+      protein:         { title: "Protein",         unit: "g",    icon: "fitness_center", accent: "#B38B7B", moreIsBetter: true },
+      carbs:           { title: "Carbs",           unit: "g",    icon: "bakery_dining",  accent: "#C4AB7B", moreIsBetter: false },
+      fat:             { title: "Fat",             unit: "g",    icon: "water_drop",     accent: "#7B99A3", moreIsBetter: false },
+      fiber:           { title: "Fiber",           unit: "g",    icon: "eco",            accent: "#8F857E", moreIsBetter: true },
+      sugar:           { title: "Sugar",           unit: "g",    icon: "cookie",         accent: "#AB8A9B", moreIsBetter: false },
+      saturated_fat:   { title: "Saturated fat",   unit: "g",    icon: "icecream",       accent: "#8A9BA8", moreIsBetter: false },
+      sodium:          { title: "Sodium",          unit: "mg",   icon: "grain",          accent: "#8D8AAB", moreIsBetter: false },
+    };
+
+    let dayOffset = 0;
+
+    const rootEl = document.getElementById("dashboardRoot");
+    const loadingEl = document.getElementById("loadingWrap");
+    const eyebrowBtn = document.getElementById("eyebrowBtn");
+    const dateChip = document.getElementById("dateChip");
+    const prevDayBtn = document.getElementById("prevDayBtn");
+    const nextDayBtn = document.getElementById("nextDayBtn");
+    const refreshBtn = document.getElementById("refreshBtn");
+    const serverMeta = document.getElementById("serverMeta");
+    const authDialog = document.getElementById("authDialog");
+    const authForm = document.getElementById("authForm");
+    const tokenInput = document.getElementById("tokenInput");
+    const authError = document.getElementById("authError");
+    const themeBtn = document.getElementById("themeBtn");
+    const themeIcon = document.getElementById("themeIcon");
+    const m3eTheme = document.getElementById("m3eTheme");
+
+    function applyTheme(mode) {
+      if (mode === "dark" || mode === "light") {
+        document.documentElement.setAttribute("data-theme", mode);
+        m3eTheme.setAttribute("scheme", mode);
+        themeIcon.textContent = mode === "dark" ? "light_mode" : "dark_mode";
+      } else {
+        document.documentElement.removeAttribute("data-theme");
+        m3eTheme.setAttribute("scheme", "auto");
+        themeIcon.textContent = "contrast";
+      }
+    }
+
+    applyTheme(localStorage.getItem(THEME_KEY) || "auto");
+    themeBtn.addEventListener("click", () => {
+      const current = localStorage.getItem(THEME_KEY) || "auto";
+      const next = current === "dark" ? "light" : "dark";
+      localStorage.setItem(THEME_KEY, next);
+      applyTheme(next);
+    });
+
+    function localDateForOffset(offset) {
+      const d = new Date();
+      d.setHours(12, 0, 0, 0);
+      d.setDate(d.getDate() - offset);
+      return d;
+    }
+
+    function formatIsoDate(d) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    }
+
+    function greetingForOffset(offset) {
+      if (offset === 0) {
+        const h = new Date().getHours();
+        if (h < 12) return "Good morning";
+        if (h < 17) return "Good afternoon";
+        return "Good evening";
+      }
+      if (offset === 1) return "Yesterday";
+      return localDateForOffset(offset).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+    }
+
+    function fmtNum(v) {
+      const rounded = Math.round(v);
+      return rounded.toLocaleString();
+    }
+
+    function metricValueText(key, value, goal) {
+      const m = METRICS[key];
+      if (key === "caloric_balance") {
+        const abs = Math.abs(value);
+        const sign = value > 0 ? "-" : value < 0 ? "+" : "";
+        return `${sign}${fmtNum(abs)}${m.unit}`;
+      }
+      if (key === "total_calories") {
+        return `${fmtNum(value)}${m.unit}`;
+      }
+      if (goal && goal > 0) {
+        const diff = value - goal;
+        const label = diff >= 0 ? "over" : "left";
+        return `${fmtNum(value)}${m.unit} (${fmtNum(Math.abs(diff))} ${label})`;
+      }
+      return `${fmtNum(value)}${m.unit}`;
+    }
+
+    function buildTile(key, value, goal) {
+      const m = METRICS[key];
+      let ratio = 0;
+      let isOver = false;
+      if (key === "caloric_balance") {
+        ratio = value !== 0 ? 1 : 0;
+      } else if (goal && goal > 0) {
+        ratio = Math.min(1, Math.max(0, value / goal));
+        isOver = value > goal;
+      }
+      const pct = ratio > 0.01 || isOver ? Math.max(4, Math.round((isOver ? 1 : ratio) * 100)) : 0;
+      const fillColor = isOver && !m.moreIsBetter ? "var(--over-red)" : m.accent;
+      const hasFill = pct > 0;
+      const text = metricValueText(key, value, goal);
+
+      return `
+        <div class="metric-tile ${hasFill ? "has-fill" : ""}" title="${m.title}: ${text}">
+          <div class="metric-fill ${pct >= 99 ? "full" : ""}" style="width:${pct}%;background:${fillColor}"></div>
+          <div class="metric-badge" style="background:${hasFill ? "rgba(0,0,0,0.28)" : m.accent}">
+            <span class="ms">${m.icon}</span>
+          </div>
+          <div class="metric-text">
+            <div class="metric-name">${m.title}</div>
+            <div class="metric-val">${text}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function renderDashboard(data) {
+      const t = data.totals || {};
+      const g = data.goals || {};
+      const foodGoal = data.derived_food_goal != null ? data.derived_food_goal : g.food;
+
+      const energyHtml = `
+        <section class="section-card">
+          <div class="section-label">Energy</div>
+          <div class="grid-2">
+            ${buildTile("total_calories", t.total_calories || 0, g.total_calories)}
+            ${buildTile("caloric_balance", t.caloric_balance || 0, g.caloric_balance)}
+          </div>
+          ${buildTile("food", t.food || 0, foodGoal)}
+        </section>
+      `;
+
+      const macrosHtml = `
+        <section class="section-card">
+          <div class="section-label">Macros</div>
+          <div class="grid-2">
+            ${buildTile("protein", t.protein || 0, g.protein)}
+            ${buildTile("carbs", t.carbs || 0, g.carbs)}
+            ${buildTile("fat", t.fat || 0, g.fat)}
+            ${buildTile("fiber", t.fiber || 0, g.fiber)}
+          </div>
+        </section>
+      `;
+
+      const microsHtml = `
+        <section class="section-card">
+          <div class="section-label">Micros</div>
+          ${buildTile("sugar", t.sugar || 0, g.sugar)}
+          ${buildTile("saturated_fat", t.saturated_fat || 0, g.saturated_fat)}
+          ${buildTile("sodium", t.sodium || 0, g.sodium)}
+        </section>
+      `;
+
+      const mealsList = Array.isArray(data.meals) ? data.meals : [];
+      const mealsBody = mealsList.length > 0
+        ? mealsList.map((meal) => {
+            const timeStr = new Date(meal.start_time).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+            return `
+              <div class="meal-row">
+                <div class="meal-main">
+                  <div class="meal-name">${escapeHtml(meal.name)}</div>
+                  <div class="meal-meta">${timeStr} · P ${Math.round(meal.protein)}g · C ${Math.round(meal.carbs)}g · F ${Math.round(meal.fat)}g</div>
+                </div>
+                <div class="meal-kcal">${fmtNum(meal.calories)} kcal</div>
+              </div>
+            `;
+          }).join("")
+        : `<div class="meals-empty">No food logged for this day</div>`;
+
+      const mealsHtml = `
+        <aside class="meals-column">
+          <section class="section-card">
+            <div class="section-label">Food items${mealsList.length ? ` (${mealsList.length})` : ""}</div>
+            ${mealsBody}
+          </section>
+        </aside>
+      `;
+
+      rootEl.innerHTML = `<div class="metrics-column">${energyHtml}${macrosHtml}${microsHtml}</div>${mealsHtml}`;
+      serverMeta.textContent = `v${data.server_version} · ${data.record_count.toLocaleString()} synced records`;
+    }
+
+    function openAuth(msg = "") {
+      authError.textContent = msg;
+      tokenInput.value = localStorage.getItem(TOKEN_KEY) || "";
+      if (!authDialog.open) authDialog.showModal();
+      tokenInput.focus();
+    }
+
+    async function loadDashboard() {
+      const token = localStorage.getItem(TOKEN_KEY);
+      const d = localDateForOffset(dayOffset);
+      eyebrowBtn.textContent = greetingForOffset(dayOffset);
+      dateChip.textContent = dayOffset === 0 ? "Today" : d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+      nextDayBtn.disabled = dayOffset === 0;
+
+      if (!token) {
+        openAuth();
+        return;
+      }
+
+      loadingEl.classList.remove("hidden");
+      try {
+        // JS getTimezoneOffset() is minutes behind UTC (PST = +480), invert for East-positive offset.
+        const tzOffset = -new Date().getTimezoneOffset();
+        const res = await fetch(`/v1/dashboard?date=${formatIsoDate(d)}&tz_offset=${tzOffset}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.status === 401) {
+          openAuth("Invalid auth token. Please try again.");
+          return;
+        }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        renderDashboard(data);
+      } catch (err) {
+        serverMeta.textContent = `Error: ${err.message}`;
+      } finally {
+        loadingEl.classList.add("hidden");
+      }
+    }
+
+    authForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = tokenInput.value.trim();
+      if (!val) return;
+      localStorage.setItem(TOKEN_KEY, val);
+      authDialog.close();
+      loadDashboard();
+    });
+
+    const calPopover = document.getElementById("calPopover");
+    const calTitle = document.getElementById("calTitle");
+    const calGrid = document.getElementById("calGrid");
+    const calPrevMonth = document.getElementById("calPrevMonth");
+    const calNextMonth = document.getElementById("calNextMonth");
+    const calTodayBtn = document.getElementById("calTodayBtn");
+    const calCloseBtn = document.getElementById("calCloseBtn");
+
+    function positionCalPopover() {
+      const rect = dateChip.getBoundingClientRect();
+      const popWidth = Math.min(320, window.innerWidth - 24);
+      const left = Math.max(12, Math.min(window.innerWidth - popWidth - 12, rect.left + rect.width / 2 - popWidth / 2));
+      const top = rect.bottom + 10;
+      calPopover.style.left = `${Math.round(left)}px`;
+      calPopover.style.top = `${Math.round(top)}px`;
+    }
+
+    let calYear = new Date().getFullYear();
+    let calMonth = new Date().getMonth(); // 0-indexed
+
+    function monthKey(year, monthIdx) {
+      return `${year}-${String(monthIdx + 1).padStart(2, "0")}`;
+    }
+
+    async function renderCalendar() {
+      const token = localStorage.getItem(TOKEN_KEY);
+      const now = new Date();
+      const todayIso = formatIsoDate(now);
+      const selectedIso = formatIsoDate(localDateForOffset(dayOffset));
+      const firstOfMonth = new Date(calYear, calMonth, 1);
+
+      calTitle.textContent = firstOfMonth.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+      calNextMonth.disabled = (calYear > now.getFullYear()) || (calYear === now.getFullYear() && calMonth >= now.getMonth());
+
+      let entryDays = new Set();
+      if (token) {
+        try {
+          const tzOffset = -now.getTimezoneOffset();
+          const res = await fetch(`/v1/calendar?month=${monthKey(calYear, calMonth)}&tz_offset=${tzOffset}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (res.ok) {
+            const payload = await res.json();
+            entryDays = new Set(payload.days || []);
+          }
+        } catch (_) {}
+      }
+
+      const startDow = firstOfMonth.getDay();
+      const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+      const cells = [];
+      for (let i = 0; i < startDow; i++) cells.push(`<div></div>`);
+      for (let d = 1; d <= daysInMonth; d++) {
+        const cellDate = new Date(calYear, calMonth, d, 12, 0, 0, 0);
+        const iso = formatIsoDate(cellDate);
+        const isFuture = iso > todayIso;
+        const isToday = iso === todayIso;
+        const isSelected = iso === selectedIso;
+        const hasEntries = entryDays.has(iso);
+        const cls = ["cal-day", isToday ? "is-today" : "", isSelected ? "is-selected" : ""].filter(Boolean).join(" ");
+        cells.push(`
+          <button class="${cls}" data-iso="${iso}" ${isFuture ? "disabled" : ""}>
+            <span>${d}</span>
+            <span class="cal-dot ${hasEntries ? "" : "empty"}"></span>
+          </button>
+        `);
+      }
+      calGrid.innerHTML = cells.join("");
+    }
+
+    calGrid.addEventListener("click", (e) => {
+      const btn = e.target.closest("button.cal-day");
+      if (!btn || btn.disabled) return;
+      const [y, m, d] = btn.dataset.iso.split("-").map(Number);
+      const picked = new Date(y, m - 1, d, 12, 0, 0, 0);
+      const today = localDateForOffset(0);
+      const diffDays = Math.round((today.getTime() - picked.getTime()) / 86400000);
+      if (diffDays >= 0) {
+        dayOffset = diffDays;
+        calPopover.hidePopover();
+        loadDashboard();
+      }
+    });
+
+    calPrevMonth.addEventListener("click", () => {
+      calMonth--;
+      if (calMonth < 0) { calMonth = 11; calYear--; }
+      renderCalendar();
+    });
+    calNextMonth.addEventListener("click", () => {
+      calMonth++;
+      if (calMonth > 11) { calMonth = 0; calYear++; }
+      renderCalendar();
+    });
+    calTodayBtn.addEventListener("click", () => {
+      dayOffset = 0;
+      calPopover.hidePopover();
+      loadDashboard();
+    });
+    calCloseBtn.addEventListener("click", () => calPopover.hidePopover());
+    window.addEventListener("resize", () => {
+      if (calPopover.matches(":popover-open")) positionCalPopover();
+    });
+
+    document.getElementById("changeTokenBtn").addEventListener("click", () => openAuth());
+    refreshBtn.addEventListener("click", () => loadDashboard());
+    prevDayBtn.addEventListener("click", () => { dayOffset++; loadDashboard(); });
+    nextDayBtn.addEventListener("click", () => { if (dayOffset > 0) { dayOffset--; loadDashboard(); } });
+    eyebrowBtn.addEventListener("click", () => { if (dayOffset !== 0) { dayOffset = 0; loadDashboard(); } });
+    dateChip.addEventListener("click", () => {
+      if (calPopover.matches(":popover-open")) {
+        calPopover.hidePopover();
+        return;
+      }
+      const cur = localDateForOffset(dayOffset);
+      calYear = cur.getFullYear();
+      calMonth = cur.getMonth();
+      positionCalPopover();
+      calPopover.showPopover();
+      renderCalendar();
+    });
+
+    loadDashboard();
+  </script>
+</body>
+</html>

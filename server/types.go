@@ -63,3 +63,34 @@ type PingResponse struct {
 type ErrorResponse struct {
 	Error string `json:"error"`
 }
+
+type DashboardMeal struct {
+	SyncID       string  `json:"sync_id"`
+	Name         string  `json:"name"`
+	StartTime    string  `json:"start_time"`
+	Calories     float64 `json:"calories"`
+	Protein      float64 `json:"protein"`
+	Carbs        float64 `json:"carbs"`
+	Fat          float64 `json:"fat"`
+	Fiber        float64 `json:"fiber"`
+	Sugar        float64 `json:"sugar"`
+	SaturatedFat float64 `json:"saturated_fat"`
+	Sodium       float64 `json:"sodium"`
+}
+
+type DashboardResponse struct {
+	Date            string             `json:"date"`
+	Totals          map[string]float64 `json:"totals"`
+	PriorTotals     map[string]float64 `json:"prior_totals"`
+	Goals           map[string]float64 `json:"goals"`
+	DerivedFoodGoal *float64           `json:"derived_food_goal,omitempty"`
+	Meals           []DashboardMeal    `json:"meals"`
+	RecordCount     int64              `json:"record_count"`
+	LatestSeq       int64              `json:"latest_seq"`
+	ServerVersion   string             `json:"server_version"`
+}
+
+type CalendarResponse struct {
+	Month string   `json:"month"`
+	Days  []string `json:"days"`
+}

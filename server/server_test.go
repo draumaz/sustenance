@@ -222,3 +222,62 @@ func TestGzipPushAndPull(t *testing.T) {
 		t.Fatalf("unexpected gzip pull: %+v", pulled)
 	}
 }
+
+func TestDashboardEndpointAndHTML(t *testing.T) {
+	srv := newTestServer(t)
+
+	// Root serves the embedded M3E HTML dashboard.
+	htmlRes := doReq(t, srv, "GET", "/", "", nil)
+	if htmlRes.Code != http.StatusOK || !bytes.Contains(htmlRes.Body.Bytes(), []byte("<m3e-theme")) {
+		t.Fatalf("expected M3E dashboard HTML on /, got %d", htmlRes.Code)
+	}
+
+	// Push one meal, one daily burn, and custom goals for 2026-12-20 UTC.
+	doReq(t, srv, "POST", "/v1/sync/push", "test-secret", PushRequest{
+		DeviceID: "pixel",
+		Upserts: []SyncRecord{
+			{
+				SyncID:     "sustenance:meal-1",
+				RecordType: RecordTypeNutrition,
+				Payload:    json.RawMessage(`{"start_time":"2026-12-20T18:00:00Z","name":"Oats (100g)","energy_kcal":350,"protein_g":14,"total_carbohydrate_g":58,"total_fat_g":6,"dietary_fiber_g":8,"sugar_g":4,"saturated_fat_g":1,"sodium_mg":120}`),
+			},
+			{
+				SyncID:     "sustenance:burn:day:2026-12-20",
+				RecordType: RecordTypeTotalCaloriesBurned,
+				Payload:    json.RawMessage(`{"start_time":"2026-12-20T08:00:00Z","energy_kcal":2100}`),
+			},
+			{
+				SyncID:     "sustenance:goals",
+				RecordType: RecordTypeGoals,
+				Payload:    json.RawMessage(`{"updated_at_epoch_ms":1000,"goals":{"protein":120,"food":1800}}`),
+			},
+		},
+	})
+
+	res := doReq(t, srv, "GET", "/v1/dashboard?date=2026-12-20&tz_offset=0", "test-secret", nil)
+	if res.Code != http.StatusOK {
+		t.Fatalf("dashboard failed: %d %s", res.Code, res.Body.String())
+	}
+	var dash DashboardResponse
+	if err := json.NewDecoder(res.Body).Decode(&dash); err != nil {
+		t.Fatalf("decode dashboard: %v", err)
+	}
+	if dash.Totals["food"] != 350 || dash.Totals["total_calories"] != 2100 || dash.Totals["caloric_balance"] != 1750 {
+		t.Fatalf("unexpected dashboard totals: %+v", dash.Totals)
+	}
+	if dash.Goals["protein"] != 120 || len(dash.Meals) != 1 {
+		t.Fatalf("unexpected goals/meals: goals=%+v meals=%+v", dash.Goals, dash.Meals)
+	}
+
+	calRes := doReq(t, srv, "GET", "/v1/calendar?month=2026-12&tz_offset=0", "test-secret", nil)
+	if calRes.Code != http.StatusOK {
+		t.Fatalf("calendar failed: %d %s", calRes.Code, calRes.Body.String())
+	}
+	var cal CalendarResponse
+	if err := json.NewDecoder(calRes.Body).Decode(&cal); err != nil {
+		t.Fatalf("decode calendar: %v", err)
+	}
+	if cal.Month != "2026-12" || len(cal.Days) != 1 || cal.Days[0] != "2026-12-20" {
+		t.Fatalf("unexpected calendar response: %+v", cal)
+	}
+}

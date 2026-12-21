@@ -312,3 +312,279 @@ func goalsUpdatedMs(payload string) int64 {
 	}
 	return body.UpdatedAtEpochMs
 }
+
+var defaultGoals = map[string]float64{
+	"total_calories":  2000,
+	"food":            2000,
+	"caloric_balance": 0,
+	"protein":         50,
+	"carbs":           225,
+	"fat":             65,
+	"saturated_fat":   13,
+	"sodium":          1500,
+	"sugar":           25,
+	"fiber":           28,
+}
+
+type nutritionPayload struct {
+	StartTime         string   `json:"start_time"`
+	Name              string   `json:"name"`
+	EnergyKcal        *float64 `json:"energy_kcal"`
+	ProteinG          *float64 `json:"protein_g"`
+	TotalCarbohydrate *float64 `json:"total_carbohydrate_g"`
+	TotalFatG         *float64 `json:"total_fat_g"`
+	DietaryFiberG     *float64 `json:"dietary_fiber_g"`
+	SugarG            *float64 `json:"sugar_g"`
+	SaturatedFatG     *float64 `json:"saturated_fat_g"`
+	SodiumMg          *float64 `json:"sodium_mg"`
+}
+
+type burnPayload struct {
+	StartTime  string  `json:"start_time"`
+	EnergyKcal float64 `json:"energy_kcal"`
+}
+
+func (s *Store) Dashboard(dateStr string, tzOffsetMinutes int) (*DashboardResponse, error) {
+	loc := time.FixedZone("client", tzOffsetMinutes*60)
+	nowLocal := time.Now().In(loc)
+	targetDate := time.Date(nowLocal.Year(), nowLocal.Month(), nowLocal.Day(), 0, 0, 0, 0, loc)
+	if strings.TrimSpace(dateStr) != "" {
+		parsed, err := time.ParseInLocation("2006-01-02", strings.TrimSpace(dateStr), loc)
+		if err != nil {
+			return nil, fmt.Errorf("invalid date %q (expected YYYY-MM-DD)", dateStr)
+		}
+		targetDate = parsed
+	}
+	targetKey := targetDate.Format("2006-01-02")
+	priorKey := targetDate.AddDate(0, 0, -1).Format("2006-01-02")
+	todayKey := nowLocal.Format("2006-01-02")
+
+	// Track burn totals over [targetDate-6d .. targetDate] for projectedDayBurn on today.
+	burnByDay := make(map[string]float64)
+	windowStart := targetDate.AddDate(0, 0, -6)
+	windowEnd := targetDate.AddDate(0, 0, 1)
+
+	totals := map[string]float64{
+		"total_calories": 0, "food": 0, "caloric_balance": 0,
+		"protein": 0, "carbs": 0, "fat": 0, "fiber": 0,
+		"sugar": 0, "saturated_fat": 0, "sodium": 0,
+	}
+	priorTotals := map[string]float64{
+		"total_calories": 0, "food": 0, "caloric_balance": 0,
+		"protein": 0, "carbs": 0, "fat": 0, "fiber": 0,
+		"sugar": 0, "saturated_fat": 0, "sodium": 0,
+	}
+	goals := make(map[string]float64, len(defaultGoals))
+	for k, v := range defaultGoals {
+		goals[k] = v
+	}
+	meals := make([]DashboardMeal, 0)
+
+	rows, err := s.db.Query(`SELECT sync_id, record_type, payload_json FROM records WHERE deleted = 0`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	val := func(p *float64) float64 {
+		if p == nil {
+			return 0
+		}
+		return *p
+	}
+
+	for rows.Next() {
+		var syncID, recType, payload string
+		if err := rows.Scan(&syncID, &recType, &payload); err != nil {
+			return nil, err
+		}
+		switch recType {
+		case RecordTypeGoals:
+			var g struct {
+				Goals map[string]float64 `json:"goals"`
+			}
+			if json.Unmarshal([]byte(payload), &g) == nil {
+				for k, v := range g.Goals {
+					goals[k] = v
+				}
+			}
+		case RecordTypeNutrition:
+			var n nutritionPayload
+			if json.Unmarshal([]byte(payload), &n) != nil {
+				continue
+			}
+			ts, err := time.Parse(time.RFC3339Nano, n.StartTime)
+			if err != nil {
+				continue
+			}
+			dayKey := ts.In(loc).Format("2006-01-02")
+			if dayKey == targetKey {
+				cal := val(n.EnergyKcal)
+				p := val(n.ProteinG)
+				c := val(n.TotalCarbohydrate)
+				f := val(n.TotalFatG)
+				fib := val(n.DietaryFiberG)
+				sug := val(n.SugarG)
+				sat := val(n.SaturatedFatG)
+				sod := val(n.SodiumMg)
+				totals["food"] += cal
+				totals["protein"] += p
+				totals["carbs"] += c
+				totals["fat"] += f
+				totals["fiber"] += fib
+				totals["sugar"] += sug
+				totals["saturated_fat"] += sat
+				totals["sodium"] += sod
+				name := strings.TrimSpace(n.Name)
+				if name == "" {
+					name = "Logged food"
+				}
+				meals = append(meals, DashboardMeal{
+					SyncID: syncID, Name: name, StartTime: ts.In(loc).Format(time.RFC3339),
+					Calories: cal, Protein: p, Carbs: c, Fat: f, Fiber: fib,
+					Sugar: sug, SaturatedFat: sat, Sodium: sod,
+				})
+			} else if dayKey == priorKey {
+				priorTotals["food"] += val(n.EnergyKcal)
+				priorTotals["protein"] += val(n.ProteinG)
+				priorTotals["carbs"] += val(n.TotalCarbohydrate)
+				priorTotals["fat"] += val(n.TotalFatG)
+				priorTotals["fiber"] += val(n.DietaryFiberG)
+				priorTotals["sugar"] += val(n.SugarG)
+				priorTotals["saturated_fat"] += val(n.SaturatedFatG)
+				priorTotals["sodium"] += val(n.SodiumMg)
+			}
+		case RecordTypeTotalCaloriesBurned:
+			var b burnPayload
+			if json.Unmarshal([]byte(payload), &b) != nil {
+				continue
+			}
+			ts, err := time.Parse(time.RFC3339Nano, b.StartTime)
+			if err != nil {
+				continue
+			}
+			localTs := ts.In(loc)
+			if !localTs.Before(windowStart) && localTs.Before(windowEnd) {
+				burnByDay[localTs.Format("2006-01-02")] += b.EnergyKcal
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	totals["total_calories"] = burnByDay[targetKey]
+	priorTotals["total_calories"] = burnByDay[priorKey]
+	totals["caloric_balance"] = totals["total_calories"] - totals["food"]
+	priorTotals["caloric_balance"] = priorTotals["total_calories"] - priorTotals["food"]
+
+	// Derive Food goal from Caloric Balance goal (matching HealthConnectManager.foodGoalForBalance).
+	var derivedFoodGoal *float64
+	if balGoal := goals["caloric_balance"]; balGoal != 0 {
+		energyForGoal := totals["total_calories"]
+		if targetKey == todayKey {
+			var sum float64
+			var count int
+			for i := 1; i <= 6; i++ {
+				if v := burnByDay[targetDate.AddDate(0, 0, -i).Format("2006-01-02")]; v > 0 {
+					sum += v
+					count++
+				}
+			}
+			if count > 0 {
+				if avg := sum / float64(count); avg > energyForGoal {
+					energyForGoal = avg
+				}
+			}
+		}
+		if energyForGoal > 0 {
+			fg := energyForGoal - balGoal
+			if fg < 0 {
+				fg = 0
+			}
+			derivedFoodGoal = &fg
+		}
+	}
+
+	// Sort meals newest first.
+	for i := 0; i < len(meals); i++ {
+		for j := i + 1; j < len(meals); j++ {
+			if meals[j].StartTime > meals[i].StartTime {
+				meals[i], meals[j] = meals[j], meals[i]
+			}
+		}
+	}
+
+	recordCount, latestSeq, err := s.Stats()
+	if err != nil {
+		return nil, err
+	}
+	return &DashboardResponse{
+		Date:            targetKey,
+		Totals:          totals,
+		PriorTotals:     priorTotals,
+		Goals:           goals,
+		DerivedFoodGoal: derivedFoodGoal,
+		Meals:           meals,
+		RecordCount:     recordCount,
+		LatestSeq:       latestSeq,
+		ServerVersion:   ServerVersion,
+	}, nil
+}
+
+func (s *Store) CalendarMonth(monthStr string, tzOffsetMinutes int) (*CalendarResponse, error) {
+	loc := time.FixedZone("client", tzOffsetMinutes*60)
+	nowLocal := time.Now().In(loc)
+	monthStart := time.Date(nowLocal.Year(), nowLocal.Month(), 1, 0, 0, 0, 0, loc)
+	if strings.TrimSpace(monthStr) != "" {
+		parsed, err := time.ParseInLocation("2006-01", strings.TrimSpace(monthStr), loc)
+		if err != nil {
+			return nil, fmt.Errorf("invalid month %q (expected YYYY-MM)", monthStr)
+		}
+		monthStart = parsed
+	}
+	monthEnd := monthStart.AddDate(0, 1, 0)
+	monthKey := monthStart.Format("2006-01")
+
+	rows, err := s.db.Query(`SELECT payload_json FROM records WHERE deleted = 0 AND record_type = ?`, RecordTypeNutrition)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	daySet := make(map[string]struct{})
+	for rows.Next() {
+		var payload string
+		if err := rows.Scan(&payload); err != nil {
+			return nil, err
+		}
+		var n nutritionPayload
+		if json.Unmarshal([]byte(payload), &n) != nil {
+			continue
+		}
+		ts, err := time.Parse(time.RFC3339Nano, n.StartTime)
+		if err != nil {
+			continue
+		}
+		localTs := ts.In(loc)
+		if !localTs.Before(monthStart) && localTs.Before(monthEnd) {
+			daySet[localTs.Format("2006-01-02")] = struct{}{}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	days := make([]string, 0, len(daySet))
+	for d := range daySet {
+		days = append(days, d)
+	}
+	for i := 0; i < len(days); i++ {
+		for j := i + 1; j < len(days); j++ {
+			if days[j] < days[i] {
+				days[i], days[j] = days[j], days[i]
+			}
+		}
+	}
+	return &CalendarResponse{Month: monthKey, Days: days}, nil
+}

@@ -3,6 +3,7 @@ package main
 import (
 	"compress/gzip"
 	"crypto/subtle"
+	_ "embed"
 	"encoding/json"
 	"io"
 	"log"
@@ -10,6 +11,9 @@ import (
 	"strconv"
 	"strings"
 )
+
+//go:embed web/index.html
+var dashboardHTML []byte
 
 const maxPushBodyBytes = 16 << 20 // 16 MiB
 
@@ -28,6 +32,8 @@ func NewServer(store *Store, authToken string) *Server {
 	s.mux.HandleFunc("GET /{$}", s.handleRoot)
 	s.mux.HandleFunc("GET /health", s.handleHealth)
 	s.mux.HandleFunc("GET /v1/ping", s.requireAuth(s.handlePing))
+	s.mux.HandleFunc("GET /v1/dashboard", s.requireAuth(s.handleDashboard))
+	s.mux.HandleFunc("GET /v1/calendar", s.requireAuth(s.handleCalendar))
 	s.mux.HandleFunc("POST /v1/sync/push", s.requireAuth(s.handlePush))
 	s.mux.HandleFunc("GET /v1/sync/pull", s.requireAuth(s.handlePull))
 	return s
@@ -65,12 +71,50 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, r, http.StatusOK, map[string]string{
-		"service": "sustenance-sync-server",
-		"status":  "ok",
-		"version": ServerVersion,
-	})
+func (s *Server) handleRoot(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(dashboardHTML)
+}
+
+func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	dateStr := q.Get("date")
+	tzOffset := 0
+	if raw := q.Get("tz_offset"); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < -840 || v > 840 {
+			writeJSON(w, r, http.StatusBadRequest, ErrorResponse{Error: "invalid tz_offset parameter"})
+			return
+		}
+		tzOffset = v
+	}
+	dash, err := s.store.Dashboard(dateStr, tzOffset)
+	if err != nil {
+		writeJSON(w, r, http.StatusBadRequest, ErrorResponse{Error: err.Error()})
+		return
+	}
+	writeJSON(w, r, http.StatusOK, dash)
+}
+
+func (s *Server) handleCalendar(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	monthStr := q.Get("month")
+	tzOffset := 0
+	if raw := q.Get("tz_offset"); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < -840 || v > 840 {
+			writeJSON(w, r, http.StatusBadRequest, ErrorResponse{Error: "invalid tz_offset parameter"})
+			return
+		}
+		tzOffset = v
+	}
+	cal, err := s.store.CalendarMonth(monthStr, tzOffset)
+	if err != nil {
+		writeJSON(w, r, http.StatusBadRequest, ErrorResponse{Error: err.Error()})
+		return
+	}
+	writeJSON(w, r, http.StatusOK, cal)
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
