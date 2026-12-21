@@ -67,5 +67,9 @@ class ServerSyncWorker(
         fun cancelPeriodic(context: Context) {
             WorkManager.getInstance(context).cancelUniqueWork(PERIODIC_WORK_NAME)
         }
+
+        fun cancelImmediate(context: Context) {
+            WorkManager.getInstance(context).cancelUniqueWork(IMMEDIATE_WORK_NAME)
+        }
     }
 }

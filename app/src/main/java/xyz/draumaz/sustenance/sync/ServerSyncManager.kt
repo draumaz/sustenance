@@ -9,12 +9,16 @@ import androidx.health.connect.client.records.NutritionRecord
 import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import xyz.draumaz.sustenance.data.GoalsRepository
 import xyz.draumaz.sustenance.data.HealthConnectManager
 import xyz.draumaz.sustenance.data.SettingsRepository
@@ -55,6 +59,9 @@ class ServerSyncManager(
     val state = SyncStateStore(context)
     private val mutex = Mutex()
 
+    @Volatile
+    private var activeSyncJob: Job? = null
+
     private val _status = MutableStateFlow(
         SyncStatus(
             syncing = false,
@@ -86,6 +93,12 @@ class ServerSyncManager(
         _status.value = _status.value.copy(lastError = null)
     }
 
+    /** Cancels any in-flight manual or immediate background sync. */
+    fun cancelSync() {
+        activeSyncJob?.cancel()
+        ServerSyncWorker.cancelImmediate(context)
+    }
+
     /**
      * Runs an incremental sync only if at least [minIntervalMs] has elapsed since the last
      * successful sync. Used on app resume so brief app switches don't burn battery or network.
@@ -107,27 +120,31 @@ class ServerSyncManager(
             return Result.success(SyncOutcome(0, 0))
         }
 
+        activeSyncJob = currentCoroutineContext()[Job]
         _status.value = _status.value.copy(
             syncing = true,
             progress = SyncProgress(SyncPhase.READING),
             lastError = null,
         )
         return try {
-            val client = SyncApiClient(url, token)
-            val granted = runCatching { healthConnect.grantedPermissions() }.getOrDefault(emptySet())
-            val (pushed, pushLatestSeq) = pushLocalChanges(client, granted)
-            val targetSeq = pushLatestSeq ?: client.ping().getOrNull()?.latestSeq
-            val pulled = pullRemoteChanges(client, granted, targetSeq)
+            val outcome = withContext(Dispatchers.IO) {
+                val client = SyncApiClient(url, token)
+                val granted = runCatching { healthConnect.grantedPermissions() }.getOrDefault(emptySet())
+                val (pushed, pushLatestSeq) = pushLocalChanges(client, granted)
+                val targetSeq = pushLatestSeq ?: client.ping().getOrNull()?.latestSeq
+                val pulled = pullRemoteChanges(client, granted, targetSeq)
+                SyncOutcome(pushed = pushed, pulled = pulled)
+            }
 
             val now = System.currentTimeMillis()
             state.lastSyncEpochMs = now
             state.lastSyncError = null
             _status.value = SyncStatus(syncing = false, progress = null, lastSyncEpochMs = now, lastError = null)
 
-            if (pulled > 0) {
+            if (outcome.pulled > 0) {
                 WidgetUpdateWorker.enqueue(context)
             }
-            Result.success(SyncOutcome(pushed = pushed, pulled = pulled))
+            Result.success(outcome)
         } catch (e: CancellationException) {
             _status.value = _status.value.copy(syncing = false, progress = null)
             throw e
@@ -137,6 +154,8 @@ class ServerSyncManager(
             state.lastSyncError = msg
             _status.value = _status.value.copy(syncing = false, progress = null, lastError = msg)
             Result.failure(e)
+        } finally {
+            activeSyncJob = null
         }
     }
 
@@ -167,7 +186,11 @@ class ServerSyncManager(
                     collectForPush(all, deviceId, upserts, mappingsToSave)
                 }
                 if (canReadBurn) {
-                    val dailyBurns = healthConnect.readDailyBurnTotalsForSync(hasHistory)
+                    val dailyBurns = healthConnect.readDailyBurnTotalsForSync(hasHistory) { days ->
+                        _status.value = _status.value.copy(
+                            progress = SyncProgress(SyncPhase.READING, current = upserts.size + days),
+                        )
+                    }
                     dailyBurns.forEach { (date, kcal) ->
                         upserts += SyncModels.dailyBurnToSyncRecord(date, kcal, zone, deviceId)
                     }

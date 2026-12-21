@@ -432,25 +432,33 @@ class HealthConnectManager(internal val context: Context) {
 
     /**
      * Aggregates [TotalCaloriesBurnedRecord] into one daily total per local calendar day.
-     * Collapses 100k+ minute-level watch samples into ~365 daily rows for fast cross-device sync.
+     * Queries 30-day chunks (stopping after 2 consecutive empty chunks) so each Health Connect
+     * IPC call stays fast even with 100k+ watch samples.
      */
-    suspend fun readDailyBurnTotalsForSync(hasHistoryPermission: Boolean): Map<LocalDate, Double> {
+    suspend fun readDailyBurnTotalsForSync(
+        hasHistoryPermission: Boolean,
+        onChunkRead: ((daysFound: Int) -> Unit)? = null,
+    ): Map<LocalDate, Double> {
         val today = LocalDate.now(zone)
         if (!hasHistoryPermission) {
-            return readDailyBurnRange(today.minusDays(30), today.plusDays(1))
+            return readDailyBurnRange(today.minusDays(30), today.plusDays(1)).also {
+                onChunkRead?.invoke(it.size)
+            }
         }
         val out = linkedMapOf<LocalDate, Double>()
-        var emptyYears = 0
+        var emptyChunks = 0
         var windowEnd = today.plusDays(1)
-        repeat(10) {
-            val windowStart = windowEnd.minusYears(1)
+        // Walk backwards in 30-day chunks (up to ~3 years), stopping once we hit 60 empty days.
+        repeat(36) {
+            val windowStart = windowEnd.minusDays(30)
             val chunk = readDailyBurnRange(windowStart, windowEnd)
             if (chunk.isEmpty()) {
-                emptyYears++
-                if (emptyYears >= 2) return out
+                emptyChunks++
+                if (emptyChunks >= 2) return out
             } else {
-                emptyYears = 0
+                emptyChunks = 0
                 out.putAll(chunk)
+                onChunkRead?.invoke(out.size)
             }
             windowEnd = windowStart
         }

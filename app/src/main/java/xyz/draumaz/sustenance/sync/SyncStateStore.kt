@@ -124,17 +124,25 @@ class SyncStateStore(context: Context) {
         prefs.edit().putString(KEY_PENDING_DELETES, remaining.toString()).apply()
     }
 
-    /** Resets cursors so the next sync performs a full push & pull across all history. */
+    /** Resets cursors and ID map so the next sync performs a clean full history push & pull. */
     fun resetCursors() = synchronized(lock) {
         prefs.edit()
             .putLong(KEY_LAST_PULL_SEQ, 0L)
             .remove(KEY_HC_CHANGES_TOKEN)
             .remove(KEY_LAST_SYNC_ERROR)
+            .remove(KEY_HC_MAP)
             .apply()
     }
 
-    private fun readMap(): JSONObject =
-        runCatching { JSONObject(prefs.getString(KEY_HC_MAP, "{}") ?: "{}") }.getOrElse { JSONObject() }
+    private fun readMap(): JSONObject {
+        val raw = prefs.getString(KEY_HC_MAP, "{}") ?: "{}"
+        // Guard against legacy pre-coalescing maps that stored 100k+ calorie-burn entries.
+        if (raw.length > 512_000) {
+            prefs.edit().remove(KEY_HC_MAP).apply()
+            return JSONObject()
+        }
+        return runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+    }
 
     private fun readPendingDeletesArray(): JSONArray =
         runCatching { JSONArray(prefs.getString(KEY_PENDING_DELETES, "[]") ?: "[]") }.getOrElse { JSONArray() }

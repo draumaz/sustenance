@@ -347,4 +347,5 @@
     <string name="sync_progress_pushing">Отправка %1$d / %2$d…</string>
     <string name="sync_progress_pulling">Получение %1$d / %2$d…</string>
     <string name="sync_progress_pulling_indeterminate">Получение записей: %1$d…</string>
+    <string name="sync_server_stop">Остановить синхронизацию</string>
 </resources>
