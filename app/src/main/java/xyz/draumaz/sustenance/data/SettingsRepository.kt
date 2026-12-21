@@ -2,13 +2,17 @@ package xyz.draumaz.sustenance.data
 
 import android.content.Context
 import androidx.datastore.core.DataMigration
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import org.json.JSONArray
+import org.json.JSONObject
 import xyz.draumaz.sustenance.util.AiProviders
 import xyz.draumaz.sustenance.util.GeminiManager
 import kotlinx.coroutines.flow.first
@@ -104,6 +108,12 @@ class SettingsRepository(private val context: Context) {
     private val syncServerEnabledKey = booleanPreferencesKey("sync_server_enabled")
     private val syncServerUrlKey = stringPreferencesKey("sync_server_url")
     private val syncServerVerificationStatusKey = stringPreferencesKey("sync_server_verification_status")
+    private val syncServerSettingsEnabledKey = booleanPreferencesKey("sync_server_sync_settings")
+    private val settingsUpdatedAtKey = longPreferencesKey("settings_updated_at")
+
+    /** Invoked after a local syncable preference edit so the sync worker can push immediately. */
+    @Volatile
+    var onLocalSettingsChanged: (() -> Unit)? = null
 
     val dynamicColor: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
         prefs[dynamicColorKey] ?: false
@@ -265,8 +275,109 @@ class SettingsRepository(private val context: Context) {
         VerificationStatus.fromStored(prefs[syncServerVerificationStatusKey])
     }
 
+    val syncServerSettingsEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[syncServerSettingsEnabledKey] ?: false
+    }
+
     suspend fun setSyncServerEnabled(enabled: Boolean) {
         context.settingsDataStore.edit { prefs -> prefs[syncServerEnabledKey] = enabled }
+    }
+
+    suspend fun setSyncServerSettingsEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[syncServerSettingsEnabledKey] = enabled
+            // Stamp if enabling on a device that already customized settings so first sync pushes them.
+            if (enabled && (prefs[settingsUpdatedAtKey] ?: 0L) == 0L) {
+                prefs[settingsUpdatedAtKey] = System.currentTimeMillis()
+            }
+        }
+    }
+
+    private suspend fun editSyncable(block: (MutablePreferences) -> Unit) {
+        context.settingsDataStore.edit { prefs ->
+            block(prefs)
+            prefs[settingsUpdatedAtKey] = System.currentTimeMillis()
+        }
+        onLocalSettingsChanged?.invoke()
+    }
+
+    /**
+     * Snapshot of non-secret app preferences for optional server sync. API keys and per-device
+     * sync/notification state are intentionally excluded.
+     */
+    suspend fun syncableSettingsSnapshot(): Pair<JSONObject, Long> {
+        val prefs = context.settingsDataStore.data.first()
+        val updatedAt = prefs[settingsUpdatedAtKey] ?: 0L
+        val obj = JSONObject().apply {
+            put("dynamic_color", prefs[dynamicColorKey] ?: false)
+            put("keto_mode", prefs[ketoModeKey] ?: false)
+            put("last_log_timer_enabled", prefs[lastLogTimerEnabledKey] ?: false)
+            put("judgemental_mode", prefs[judgementalModeKey] ?: false)
+            put("binge_check_mode", prefs[bingeCheckModeKey] ?: BingeCheckMode.GENTLE.storageKey)
+            put("always_batch", prefs[alwaysBatchKey] ?: true)
+            put("gram_increment_enabled", prefs[gramIncrementEnabledKey] ?: false)
+            prefs[gramIncrementKey]?.takeIf { it > 0 }?.let { put("gram_increment", it) }
+            put("fast_breaking_calories", prefs[fastBreakingCaloriesKey] ?: 0)
+            put("fasting_goal_hours", (prefs[fastingGoalHoursKey] ?: 16f).toDouble())
+            put("fasting_notifications_enabled", prefs[fastingNotificationsEnabledKey] ?: false)
+            put("strict_fasting_enabled", prefs[strictFastingEnabledKey] ?: false)
+            put("strict_fasting_start", prefs[strictFastingStartKey] ?: "")
+            put("strict_fasting_stop", prefs[strictFastingStopKey] ?: "")
+            put("ai_provider", prefs[aiProviderKey] ?: AiProviders.PROVIDER_GEMINI)
+            put("gemini_model", prefs[geminiModelKey] ?: GeminiManager.DEFAULT_MODEL)
+            put("model_openrouter", prefs[openRouterModelKey] ?: "")
+            put("model_openai", prefs[openAiModelKey] ?: "")
+            put("model_anthropic", prefs[anthropicModelKey] ?: "")
+            put("pinned_history_items", JSONArray((prefs[pinnedHistoryItemsKey] ?: emptySet()).sorted()))
+        }
+        return obj to updatedAt
+    }
+
+    /** Applies app settings pulled from the sync server if they are newer than the local copy. */
+    suspend fun applySyncedSettings(obj: JSONObject, updatedAtEpochMs: Long): Boolean {
+        var applied = false
+        context.settingsDataStore.edit { prefs ->
+            val localUpdated = prefs[settingsUpdatedAtKey] ?: 0L
+            if (updatedAtEpochMs >= localUpdated) {
+                if (obj.has("dynamic_color")) prefs[dynamicColorKey] = obj.optBoolean("dynamic_color")
+                if (obj.has("keto_mode")) prefs[ketoModeKey] = obj.optBoolean("keto_mode")
+                if (obj.has("last_log_timer_enabled")) prefs[lastLogTimerEnabledKey] = obj.optBoolean("last_log_timer_enabled")
+                if (obj.has("judgemental_mode")) prefs[judgementalModeKey] = obj.optBoolean("judgemental_mode")
+                if (obj.has("binge_check_mode")) {
+                    BingeCheckMode.fromStored(obj.optString("binge_check_mode"))?.let {
+                        prefs[bingeCheckModeKey] = it.storageKey
+                        prefs.remove(bingeCheckEnabledKey)
+                    }
+                }
+                if (obj.has("always_batch")) prefs[alwaysBatchKey] = obj.optBoolean("always_batch")
+                if (obj.has("gram_increment_enabled")) prefs[gramIncrementEnabledKey] = obj.optBoolean("gram_increment_enabled")
+                if (obj.has("gram_increment") && !obj.isNull("gram_increment")) {
+                    val v = obj.optInt("gram_increment", 0)
+                    if (v > 0) prefs[gramIncrementKey] = v else prefs.remove(gramIncrementKey)
+                } else {
+                    prefs.remove(gramIncrementKey)
+                }
+                if (obj.has("fast_breaking_calories")) prefs[fastBreakingCaloriesKey] = obj.optInt("fast_breaking_calories", 0)
+                if (obj.has("fasting_goal_hours")) prefs[fastingGoalHoursKey] = obj.optDouble("fasting_goal_hours", 16.0).toFloat()
+                if (obj.has("fasting_notifications_enabled")) prefs[fastingNotificationsEnabledKey] = obj.optBoolean("fasting_notifications_enabled")
+                if (obj.has("strict_fasting_enabled")) prefs[strictFastingEnabledKey] = obj.optBoolean("strict_fasting_enabled")
+                if (obj.has("strict_fasting_start")) prefs[strictFastingStartKey] = obj.optString("strict_fasting_start", "")
+                if (obj.has("strict_fasting_stop")) prefs[strictFastingStopKey] = obj.optString("strict_fasting_stop", "")
+                if (obj.has("ai_provider")) prefs[aiProviderKey] = obj.optString("ai_provider", AiProviders.PROVIDER_GEMINI)
+                if (obj.has("gemini_model")) prefs[geminiModelKey] = obj.optString("gemini_model", GeminiManager.DEFAULT_MODEL)
+                if (obj.has("model_openrouter")) prefs[openRouterModelKey] = obj.optString("model_openrouter", "")
+                if (obj.has("model_openai")) prefs[openAiModelKey] = obj.optString("model_openai", "")
+                if (obj.has("model_anthropic")) prefs[anthropicModelKey] = obj.optString("model_anthropic", "")
+                obj.optJSONArray("pinned_history_items")?.let { arr ->
+                    prefs[pinnedHistoryItemsKey] = (0 until arr.length()).mapNotNull { i ->
+                        arr.optString(i).takeIf { it.isNotBlank() }
+                    }.toSet()
+                }
+                prefs[settingsUpdatedAtKey] = updatedAtEpochMs
+                applied = true
+            }
+        }
+        return applied
     }
 
     suspend fun setSyncServerUrl(url: String) {
@@ -290,9 +401,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setDynamicColor(enabled: Boolean) {
-        context.settingsDataStore.edit { prefs ->
-            prefs[dynamicColorKey] = enabled
-        }
+        editSyncable { prefs -> prefs[dynamicColorKey] = enabled }
     }
 
     /** Set once Health Connect is first linked; cleared when the user leaves the goal setup sheet. */
@@ -320,65 +429,49 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setKetoMode(enabled: Boolean) {
-        context.settingsDataStore.edit { prefs ->
-            prefs[ketoModeKey] = enabled
-        }
+        editSyncable { prefs -> prefs[ketoModeKey] = enabled }
     }
 
     suspend fun setLastLogTimerEnabled(enabled: Boolean) {
-        context.settingsDataStore.edit { prefs ->
-            prefs[lastLogTimerEnabledKey] = enabled
-        }
+        editSyncable { prefs -> prefs[lastLogTimerEnabledKey] = enabled }
     }
 
     suspend fun setJudgementalMode(enabled: Boolean) {
-        context.settingsDataStore.edit { prefs ->
-            prefs[judgementalModeKey] = enabled
-        }
+        editSyncable { prefs -> prefs[judgementalModeKey] = enabled }
     }
 
     suspend fun setBingeCheckMode(mode: BingeCheckMode) {
-        context.settingsDataStore.edit { prefs ->
+        editSyncable { prefs ->
             prefs[bingeCheckModeKey] = mode.storageKey
             prefs.remove(bingeCheckEnabledKey)
         }
     }
 
     suspend fun setAlwaysBatch(enabled: Boolean) {
-        context.settingsDataStore.edit { prefs ->
-            prefs[alwaysBatchKey] = enabled
-        }
+        editSyncable { prefs -> prefs[alwaysBatchKey] = enabled }
     }
 
     suspend fun setGramIncrementEnabled(enabled: Boolean) {
-        context.settingsDataStore.edit { prefs ->
-            prefs[gramIncrementEnabledKey] = enabled
-        }
+        editSyncable { prefs -> prefs[gramIncrementEnabledKey] = enabled }
     }
 
     suspend fun setGramIncrement(increment: Int?) {
-        context.settingsDataStore.edit { prefs ->
+        editSyncable { prefs ->
             if (increment == null || increment <= 0) prefs.remove(gramIncrementKey)
             else prefs[gramIncrementKey] = increment
         }
     }
 
     suspend fun setFastBreakingCalories(calories: Int) {
-        context.settingsDataStore.edit { prefs ->
-            prefs[fastBreakingCaloriesKey] = calories
-        }
+        editSyncable { prefs -> prefs[fastBreakingCaloriesKey] = calories }
     }
 
     suspend fun setFastingGoalHours(hours: Float) {
-        context.settingsDataStore.edit { prefs ->
-            prefs[fastingGoalHoursKey] = hours
-        }
+        editSyncable { prefs -> prefs[fastingGoalHoursKey] = hours }
     }
 
     suspend fun setFastingNotificationsEnabled(enabled: Boolean) {
-        context.settingsDataStore.edit { prefs ->
-            prefs[fastingNotificationsEnabledKey] = enabled
-        }
+        editSyncable { prefs -> prefs[fastingNotificationsEnabledKey] = enabled }
     }
 
     suspend fun setLastFastingNotificationTime(time: Long) {
@@ -388,21 +481,15 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setStrictFastingEnabled(enabled: Boolean) {
-        context.settingsDataStore.edit { prefs ->
-            prefs[strictFastingEnabledKey] = enabled
-        }
+        editSyncable { prefs -> prefs[strictFastingEnabledKey] = enabled }
     }
 
     suspend fun setStrictFastingStart(time: String) {
-        context.settingsDataStore.edit { prefs ->
-            prefs[strictFastingStartKey] = time
-        }
+        editSyncable { prefs -> prefs[strictFastingStartKey] = time }
     }
 
     suspend fun setStrictFastingStop(time: String) {
-        context.settingsDataStore.edit { prefs ->
-            prefs[strictFastingStopKey] = time
-        }
+        editSyncable { prefs -> prefs[strictFastingStopKey] = time }
     }
 
     suspend fun setApiKeyEnabled(enabled: Boolean) {
@@ -424,9 +511,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setGeminiModel(model: String) {
-        context.settingsDataStore.edit { prefs ->
-            prefs[geminiModelKey] = model
-        }
+        editSyncable { prefs -> prefs[geminiModelKey] = model }
     }
 
     suspend fun setGeminiModelVerificationStatus(status: VerificationStatus) {
@@ -436,9 +521,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setAiProvider(providerId: String) {
-        context.settingsDataStore.edit { prefs ->
-            prefs[aiProviderKey] = providerId
-        }
+        editSyncable { prefs -> prefs[aiProviderKey] = providerId }
     }
 
     suspend fun setApiKeyFor(providerId: String, key: String) {
@@ -448,9 +531,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setModelFor(providerId: String, model: String) {
-        context.settingsDataStore.edit { prefs ->
-            prefs[modelKeyFor(providerId)] = model
-        }
+        editSyncable { prefs -> prefs[modelKeyFor(providerId)] = model }
     }
 
     suspend fun setApiKeyVerificationStatusFor(providerId: String, status: VerificationStatus) {
@@ -472,7 +553,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun togglePinnedHistoryItem(foodName: String) {
-        context.settingsDataStore.edit { prefs ->
+        editSyncable { prefs ->
             val current = prefs[pinnedHistoryItemsKey] ?: emptySet()
             if (current.contains(foodName)) {
                 prefs[pinnedHistoryItemsKey] = current - foodName

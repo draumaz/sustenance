@@ -344,4 +344,6 @@
     <string name="sync_progress_pulling">Pulling %1$d / %2$d…</string>
     <string name="sync_progress_pulling_indeterminate">Pulling %1$d records…</string>
     <string name="sync_server_stop">Stop sync</string>
+    <string name="sync_server_sync_settings">Sync app settings</string>
+    <string name="sync_server_sync_settings_summary">Sync preferences, fasting rules, and pinned foods (API keys stay on-device)</string>
 </resources>

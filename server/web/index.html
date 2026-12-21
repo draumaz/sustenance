@@ -551,6 +551,128 @@
       margin-top: 14px;
     }
 
+    /* Admin / Dev panel */
+    #adminRoot {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 20px;
+    }
+
+    @media (min-width: 880px) {
+      #adminRoot {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        align-items: start;
+      }
+      .admin-span-2 { grid-column: 1 / -1; }
+    }
+
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .stat-box {
+      background: var(--surface-tile);
+      border-radius: 18px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .stat-k {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--on-surface-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .stat-v {
+      font-size: 18px;
+      font-weight: 800;
+    }
+
+    .admin-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    .admin-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--outline);
+      background: var(--surface-tile);
+      color: var(--on-surface);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 140ms ease, transform 140ms ease;
+    }
+
+    .admin-btn:hover { background: var(--surface-high); }
+    .admin-btn:active { transform: scale(0.96); }
+    .admin-btn.danger { color: #ff8a80; border-color: color-mix(in srgb, #ff8a80 40%, var(--outline)); }
+
+    .admin-toast {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--primary);
+      min-height: 16px;
+    }
+
+    .event-row {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: 16px;
+      background: var(--surface-tile);
+      font-size: 12px;
+    }
+
+    .seq-pill {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--surface-high);
+      color: var(--primary);
+    }
+
+    .type-badge {
+      display: inline-block;
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--primary) 18%, transparent);
+      color: var(--primary);
+      margin-right: 6px;
+    }
+
+    .type-badge.del {
+      background: color-mix(in srgb, #ff8a80 20%, transparent);
+      color: #ff8a80;
+    }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: var(--on-surface-muted);
+    }
+
     .hidden { display: none !important; }
   </style>
 </head>
@@ -585,9 +707,11 @@
       </div>
 
       <div id="dashboardRoot"></div>
+      <div id="adminRoot" class="hidden"></div>
 
       <footer class="footer-meta">
         <span id="serverMeta">Sustenance Sync Server</span>
+        <button class="link-btn" id="adminToggleBtn">Admin</button>
         <button class="link-btn" id="changeTokenBtn">Auth token</button>
       </footer>
     </main>
@@ -643,8 +767,12 @@
     };
 
     let dayOffset = 0;
+    let adminMode = false;
 
     const rootEl = document.getElementById("dashboardRoot");
+    const adminRoot = document.getElementById("adminRoot");
+    const adminToggleBtn = document.getElementById("adminToggleBtn");
+    const dayNavEl = document.querySelector(".day-nav");
     const loadingEl = document.getElementById("loadingWrap");
     const eyebrowBtn = document.getElementById("eyebrowBtn");
     const dateChip = document.getElementById("dateChip");
@@ -980,11 +1108,175 @@
       if (calPopover.matches(":popover-open")) positionCalPopover();
     });
 
+    function fmtBytes(b) {
+      if (!b) return "0 B";
+      if (b < 1024) return `${b} B`;
+      if (b < 1048576) return `${(b / 1024).toFixed(1)} KB`;
+      return `${(b / 1048576).toFixed(2)} MB`;
+    }
+
+    function fmtUptime(sec) {
+      const d = Math.floor(sec / 86400);
+      const h = Math.floor((sec % 86400) / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      if (d > 0) return `${d}d ${h}h`;
+      if (h > 0) return `${h}h ${m}m`;
+      return `${m}m ${sec % 60}s`;
+    }
+
+    async function loadAdmin() {
+      const token = localStorage.getItem(TOKEN_KEY);
+      if (!token) { openAuth(); return; }
+      loadingEl.classList.remove("hidden");
+      try {
+        const res = await fetch("/v1/admin/overview", {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.status === 401) { openAuth("Invalid auth token."); return; }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const ov = await res.json();
+        renderAdmin(ov);
+      } catch (err) {
+        serverMeta.textContent = `Error: ${err.message}`;
+      } finally {
+        loadingEl.classList.add("hidden");
+      }
+    }
+
+    function renderAdmin(ov) {
+      const typeRows = (ov.by_type || []).map((t) => `
+        <div class="meal-row">
+          <div class="meal-main">
+            <div class="meal-name">${escapeHtml(t.record_type)}</div>
+            <div class="meal-meta">${t.deleted} tombstones</div>
+          </div>
+          <div class="meal-kcal" style="color:var(--primary)">${t.active.toLocaleString()}</div>
+        </div>
+      `).join("") || `<div class="meals-empty">No records stored yet</div>`;
+
+      const deviceRows = (ov.devices || []).map((d) => {
+        const seen = d.last_seen_at ? new Date(d.last_seen_at).toLocaleString() : "—";
+        const shortId = d.device_id.length > 14 ? `${d.device_id.slice(0, 8)}…${d.device_id.slice(-4)}` : d.device_id;
+        return `
+          <div class="meal-row">
+            <div class="meal-main">
+              <div class="meal-name mono" title="${escapeHtml(d.device_id)}">${escapeHtml(shortId)}</div>
+              <div class="meal-meta">Last seen ${escapeHtml(seen)} · seq #${d.last_seq}</div>
+            </div>
+            <div class="meal-kcal">${d.record_count.toLocaleString()} rows</div>
+          </div>
+        `;
+      }).join("") || `<div class="meals-empty">No devices synced yet</div>`;
+
+      const eventRows = (ov.recent_events || []).map((ev) => {
+        const ts = ev.updated_at ? new Date(ev.updated_at).toLocaleString() : "";
+        const devShort = ev.origin_device_id.length > 8 ? ev.origin_device_id.slice(0, 8) : ev.origin_device_id;
+        return `
+          <div class="event-row">
+            <span class="seq-pill">#${ev.seq}</span>
+            <div class="meal-main">
+              <div>
+                <span class="type-badge ${ev.deleted ? "del" : ""}">${ev.deleted ? "deleted" : escapeHtml(ev.record_type)}</span>
+                <strong>${escapeHtml(ev.preview || ev.sync_id)}</strong>
+              </div>
+              <div class="mono">${escapeHtml(ev.sync_id)} · v${ev.version} · ${escapeHtml(devShort)}</div>
+            </div>
+            <div class="mono">${escapeHtml(ts)}</div>
+          </div>
+        `;
+      }).join("") || `<div class="meals-empty">No sync events yet</div>`;
+
+      adminRoot.innerHTML = `
+        <section class="section-card">
+          <div class="section-label">Server & Storage</div>
+          <div class="stat-grid">
+            <div class="stat-box"><span class="stat-k">Active rows</span><span class="stat-v">${ov.total_active.toLocaleString()}</span></div>
+            <div class="stat-box"><span class="stat-k">Tombstones</span><span class="stat-v">${ov.total_deleted.toLocaleString()}</span></div>
+            <div class="stat-box"><span class="stat-k">DB size</span><span class="stat-v">${fmtBytes(ov.db_size_bytes)}</span></div>
+            <div class="stat-box"><span class="stat-k">Uptime</span><span class="stat-v">${fmtUptime(ov.uptime_seconds)}</span></div>
+          </div>
+          <div class="mono">Latest seq: #${ov.latest_seq} · ${escapeHtml(ov.db_path)}</div>
+          <div class="admin-actions">
+            <button class="admin-btn" id="btnExportJson"><span class="ms" style="font-size:16px">download</span>Export JSON</button>
+            <button class="admin-btn" id="btnVacuum"><span class="ms" style="font-size:16px">compress</span>Vacuum DB</button>
+            <button class="admin-btn danger" id="btnPurge"><span class="ms" style="font-size:16px">delete_sweep</span>Purge tombstones</button>
+          </div>
+          <div class="admin-toast" id="adminToast"></div>
+        </section>
+
+        <section class="section-card">
+          <div class="section-label">Records by type</div>
+          ${typeRows}
+          <div class="section-label" style="margin-top:8px">Synced devices (${(ov.devices || []).length})</div>
+          ${deviceRows}
+        </section>
+
+        <section class="section-card admin-span-2">
+          <div class="section-label">Recent sync stream (last 25)</div>
+          ${eventRows}
+        </section>
+      `;
+
+      const toast = document.getElementById("adminToast");
+      const token = localStorage.getItem(TOKEN_KEY);
+
+      document.getElementById("btnExportJson").addEventListener("click", async () => {
+        toast.textContent = "Preparing backup…";
+        const r = await fetch("/v1/admin/export", { headers: { Authorization: `Bearer ${token}` } });
+        if (!r.ok) { toast.textContent = `Export failed (HTTP ${r.status})`; return; }
+        const blob = await r.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `sustenance-backup-${formatIsoDate(new Date())}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        toast.textContent = `Downloaded ${fmtBytes(blob.size)} backup.`;
+      });
+
+      document.getElementById("btnVacuum").addEventListener("click", async () => {
+        toast.textContent = "Running SQLite VACUUM…";
+        const r = await fetch("/v1/admin/vacuum", { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+        if (!r.ok) { toast.textContent = `Vacuum failed (HTTP ${r.status})`; return; }
+        const d = await r.json();
+        toast.textContent = `Vacuumed: ${fmtBytes(d.before_bytes)} → ${fmtBytes(d.after_bytes)}`;
+        loadAdmin();
+      });
+
+      document.getElementById("btnPurge").addEventListener("click", async () => {
+        toast.textContent = "Purging tombstones…";
+        const r = await fetch("/v1/admin/purge-tombstones", { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+        if (!r.ok) { toast.textContent = `Purge failed (HTTP ${r.status})`; return; }
+        const d = await r.json();
+        toast.textContent = `Purged ${d.purged} tombstone(s).`;
+        loadAdmin();
+      });
+    }
+
+    function setAdminMode(enabled) {
+      adminMode = enabled;
+      rootEl.classList.toggle("hidden", enabled);
+      dayNavEl.classList.toggle("hidden", enabled);
+      adminRoot.classList.toggle("hidden", !enabled);
+      adminToggleBtn.textContent = enabled ? "Back to Today" : "Admin";
+      if (enabled) {
+        eyebrowBtn.textContent = "Admin & Dev";
+        loadAdmin();
+      } else {
+        loadDashboard();
+      }
+    }
+
+    adminToggleBtn.addEventListener("click", () => setAdminMode(!adminMode));
+
     document.getElementById("changeTokenBtn").addEventListener("click", () => openAuth());
-    refreshBtn.addEventListener("click", () => loadDashboard());
+    refreshBtn.addEventListener("click", () => adminMode ? loadAdmin() : loadDashboard());
     prevDayBtn.addEventListener("click", () => { dayOffset++; loadDashboard(); });
     nextDayBtn.addEventListener("click", () => { if (dayOffset > 0) { dayOffset--; loadDashboard(); } });
-    eyebrowBtn.addEventListener("click", () => { if (dayOffset !== 0) { dayOffset = 0; loadDashboard(); } });
+    eyebrowBtn.addEventListener("click", () => {
+      if (adminMode) { setAdminMode(false); return; }
+      if (dayOffset !== 0) { dayOffset = 0; loadDashboard(); }
+    });
     dateChip.addEventListener("click", () => {
       if (calPopover.matches(":popover-open")) {
         calPopover.hidePopover();

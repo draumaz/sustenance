@@ -16,7 +16,8 @@ import (
 )
 
 type Store struct {
-	db *sql.DB
+	db     *sql.DB
+	dbPath string
 }
 
 func OpenStore(dbPath string) (*Store, error) {
@@ -60,7 +61,7 @@ func OpenStore(dbPath string) (*Store, error) {
 		return nil, fmt.Errorf("init schema: %w", err)
 	}
 
-	return &Store{db: db}, nil
+	return &Store{db: db, dbPath: dbPath}, nil
 }
 
 func (s *Store) Close() error {
@@ -141,10 +142,10 @@ func (s *Store) Push(deviceID string, upserts []SyncRecord, deletes []SyncDelete
 				// Idempotent re-push of the exact same record; leave seq untouched.
 				continue
 			}
-			// Goals use last-write-wins by updated_at_epoch_ms so an older offline device
-			// never clobbers a newer goal update.
-			if rec.RecordType == RecordTypeGoals && existingDeleted == 0 {
-				if goalsUpdatedMs(existingPayload) > goalsUpdatedMs(normPayload) {
+			// Goals and app settings use last-write-wins by updated_at_epoch_ms so an older
+			// offline device never clobbers a newer update.
+			if (rec.RecordType == RecordTypeGoals || rec.RecordType == RecordTypeSettings) && existingDeleted == 0 {
+				if payloadUpdatedMs(existingPayload) > payloadUpdatedMs(normPayload) {
 					continue
 				}
 			}
@@ -303,7 +304,7 @@ func normalizeJSON(raw json.RawMessage) (string, error) {
 	return string(canonical), nil
 }
 
-func goalsUpdatedMs(payload string) int64 {
+func payloadUpdatedMs(payload string) int64 {
 	var body struct {
 		UpdatedAtEpochMs int64 `json:"updated_at_epoch_ms"`
 	}
@@ -587,4 +588,183 @@ func (s *Store) CalendarMonth(monthStr string, tzOffsetMinutes int) (*CalendarRe
 		}
 	}
 	return &CalendarResponse{Month: monthKey, Days: days}, nil
+}
+
+func (s *Store) AdminOverview(uptimeSeconds int64) (*AdminOverviewResponse, error) {
+	_, latestSeq, err := s.Stats()
+	if err != nil {
+		return nil, err
+	}
+
+	var dbSize int64
+	if s.dbPath != "" && s.dbPath != ":memory:" {
+		if st, err := os.Stat(s.dbPath); err == nil {
+			dbSize = st.Size()
+		}
+	}
+
+	// Counts by record_type
+	byType := make([]AdminTypeStat, 0)
+	var totalActive, totalDeleted int64
+	rows, err := s.db.Query(`
+		SELECT record_type,
+		       SUM(CASE WHEN deleted = 0 THEN 1 ELSE 0 END),
+		       SUM(CASE WHEN deleted = 1 THEN 1 ELSE 0 END)
+		FROM records
+		GROUP BY record_type
+		ORDER BY record_type ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var st AdminTypeStat
+		if err := rows.Scan(&st.RecordType, &st.Active, &st.Deleted); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		totalActive += st.Active
+		totalDeleted += st.Deleted
+		byType = append(byType, st)
+	}
+	rows.Close()
+
+	// Connected devices
+	devices := make([]AdminDeviceStat, 0)
+	dRows, err := s.db.Query(`
+		SELECT origin_device_id, COUNT(*), MAX(seq), MAX(updated_at)
+		FROM records
+		GROUP BY origin_device_id
+		ORDER BY MAX(seq) DESC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	for dRows.Next() {
+		var d AdminDeviceStat
+		if err := dRows.Scan(&d.DeviceID, &d.RecordCount, &d.LastSeq, &d.LastSeenAt); err != nil {
+			dRows.Close()
+			return nil, err
+		}
+		devices = append(devices, d)
+	}
+	dRows.Close()
+
+	// Recent 25 events
+	events := make([]AdminEvent, 0, 25)
+	eRows, err := s.db.Query(`
+		SELECT seq, sync_id, record_type, payload_json, deleted, version, origin_device_id, updated_at
+		FROM records
+		ORDER BY seq DESC
+		LIMIT 25
+	`)
+	if err != nil {
+		return nil, err
+	}
+	for eRows.Next() {
+		var ev AdminEvent
+		var payload string
+		var delInt int
+		if err := eRows.Scan(&ev.Seq, &ev.SyncID, &ev.RecordType, &payload, &delInt, &ev.Version, &ev.OriginDeviceID, &ev.UpdatedAt); err != nil {
+			eRows.Close()
+			return nil, err
+		}
+		ev.Deleted = delInt != 0
+		ev.Preview = eventPreview(ev.RecordType, payload, ev.Deleted)
+		events = append(events, ev)
+	}
+	eRows.Close()
+
+	return &AdminOverviewResponse{
+		ServerVersion: ServerVersion,
+		UptimeSeconds: uptimeSeconds,
+		DbPath:        s.dbPath,
+		DbSizeBytes:   dbSize,
+		LatestSeq:     latestSeq,
+		TotalActive:   totalActive,
+		TotalDeleted:  totalDeleted,
+		ByType:        byType,
+		Devices:       devices,
+		RecentEvents:  events,
+	}, nil
+}
+
+func eventPreview(recType, payload string, deleted bool) string {
+	if deleted {
+		return "deleted"
+	}
+	switch recType {
+	case RecordTypeNutrition:
+		var n nutritionPayload
+		if json.Unmarshal([]byte(payload), &n) == nil {
+			kcal := 0.0
+			if n.EnergyKcal != nil {
+				kcal = *n.EnergyKcal
+			}
+			name := strings.TrimSpace(n.Name)
+			if name == "" {
+				name = "Food"
+			}
+			return fmt.Sprintf("%s · %.0f kcal", name, kcal)
+		}
+	case RecordTypeTotalCaloriesBurned:
+		var b burnPayload
+		if json.Unmarshal([]byte(payload), &b) == nil {
+			return fmt.Sprintf("%.0f kcal burned", b.EnergyKcal)
+		}
+	case RecordTypeGoals:
+		return "Daily goals"
+	case RecordTypeSettings:
+		return "App settings"
+	}
+	return ""
+}
+
+func (s *Store) ExportAllActive() ([]SyncRecord, error) {
+	rows, err := s.db.Query(`
+		SELECT sync_id, record_type, payload_json, version, origin_device_id, updated_at, seq
+		FROM records
+		WHERE deleted = 0
+		ORDER BY seq ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]SyncRecord, 0)
+	for rows.Next() {
+		var r SyncRecord
+		var payload string
+		if err := rows.Scan(&r.SyncID, &r.RecordType, &payload, &r.Version, &r.OriginDeviceID, &r.UpdatedAt, &r.Seq); err != nil {
+			return nil, err
+		}
+		r.Payload = json.RawMessage(payload)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) Vacuum() (beforeBytes int64, afterBytes int64, err error) {
+	if s.dbPath != "" && s.dbPath != ":memory:" {
+		if st, statErr := os.Stat(s.dbPath); statErr == nil {
+			beforeBytes = st.Size()
+		}
+	}
+	if _, err = s.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE); VACUUM;`); err != nil {
+		return beforeBytes, beforeBytes, err
+	}
+	if s.dbPath != "" && s.dbPath != ":memory:" {
+		if st, statErr := os.Stat(s.dbPath); statErr == nil {
+			afterBytes = st.Size()
+		}
+	}
+	return beforeBytes, afterBytes, nil
+}
+
+func (s *Store) PurgeTombstones() (int64, error) {
+	res, err := s.db.Exec(`DELETE FROM records WHERE deleted = 1`)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }

@@ -348,4 +348,6 @@
     <string name="sync_progress_pulling">Получение %1$d / %2$d…</string>
     <string name="sync_progress_pulling_indeterminate">Получение записей: %1$d…</string>
     <string name="sync_server_stop">Остановить синхронизацию</string>
+    <string name="sync_server_sync_settings">Синхронизировать настройки</string>
+    <string name="sync_server_sync_settings_summary">Синхронизация параметров, режима голодания и закреплённых блюд (API-ключи остаются на устройстве)</string>
 </resources>

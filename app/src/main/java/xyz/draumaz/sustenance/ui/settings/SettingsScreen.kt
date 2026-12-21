@@ -65,6 +65,7 @@ import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TrackChanges
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Whatshot
@@ -869,6 +870,7 @@ fun SettingsScreen(
             val syncUrl by vm.syncServerUrl.collectAsStateWithLifecycle()
             val syncToken by vm.syncServerToken.collectAsStateWithLifecycle()
             val syncVerifyStatus by vm.syncServerVerificationStatus.collectAsStateWithLifecycle()
+            val syncSettingsEnabled by vm.syncServerSettingsEnabled.collectAsStateWithLifecycle()
             val syncStatus by appContext.serverSync.status.collectAsStateWithLifecycle()
 
             var tempUrl by remember { mutableStateOf<String?>(null) }
@@ -1164,6 +1166,22 @@ fun SettingsScreen(
                         Text(stringResource(R.string.sync_server_full_resync))
                     }
                 }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
+
+                ToggleRow(
+                    icon = Icons.Rounded.Tune,
+                    title = stringResource(R.string.sync_server_sync_settings),
+                    subtitle = stringResource(R.string.sync_server_sync_settings_summary),
+                    checked = syncSettingsEnabled,
+                    onToggle = {
+                        val next = !syncSettingsEnabled
+                        vm.setSyncServerSettingsEnabled(next)
+                        if (next && activeUrl.isNotEmpty() && activeToken.isNotEmpty()) {
+                            ServerSyncWorker.enqueueNow(context)
+                        }
+                    },
+                )
 
                 if (!hasBurnWritePermission) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))

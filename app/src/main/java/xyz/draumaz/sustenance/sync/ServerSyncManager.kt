@@ -261,6 +261,14 @@ class ServerSyncManager(
             upserts += SyncModels.goalsToSyncRecord(goalsMap, goalsUpdatedMs, deviceId)
         }
 
+        // Optionally push non-secret app settings when the user opted into settings sync.
+        if (settings.syncServerSettingsEnabled.first()) {
+            val (settingsObj, settingsUpdatedMs) = settings.syncableSettingsSnapshot()
+            if (settingsUpdatedMs > 0L) {
+                upserts += SyncModels.settingsToSyncRecord(settingsObj, settingsUpdatedMs, deviceId)
+            }
+        }
+
         var accepted = 0
         var latestSeq: Long? = null
         if (upserts.isNotEmpty() || deletes.isNotEmpty()) {
@@ -313,6 +321,7 @@ class ServerSyncManager(
         val deviceId = state.deviceId
         val canWriteNutrition = HealthPermission.getWritePermission(NutritionRecord::class) in granted
         val canWriteBurn = healthConnect.syncCaloriesWritePermission in granted
+        val syncSettingsEnabled = settings.syncServerSettingsEnabled.first()
 
         val startSeq = state.lastPullSeq
         var cursor = startSeq
@@ -362,6 +371,13 @@ class ServerSyncManager(
                         if (!rec.deleted && rec.payload != null) {
                             SyncModels.parseGoalsPayload(rec.payload)?.let { (map, updatedMs) ->
                                 if (goals.applySyncedGoals(map, updatedMs)) goalsChanged = true
+                            }
+                        }
+                    }
+                    SyncModels.RECORD_TYPE_SETTINGS -> {
+                        if (syncSettingsEnabled && !rec.deleted && rec.payload != null) {
+                            SyncModels.parseSettingsPayload(rec.payload)?.let { (obj, updatedMs) ->
+                                if (settings.applySyncedSettings(obj, updatedMs)) goalsChanged = true
                             }
                         }
                     }

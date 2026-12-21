@@ -20,6 +20,7 @@ class SustenanceApp : Application() {
         healthConnect.onLocalNutritionDeleted = { serverSync.onLocalNutritionDeleting(it) }
         healthConnect.onLocalNutritionWritten = { ServerSyncWorker.enqueueNow(this) }
         goals.onLocalGoalsChanged = { ServerSyncWorker.enqueueNow(this) }
+        settings.onLocalSettingsChanged = { ServerSyncWorker.enqueueNow(this) }
         WidgetUpdateScheduler.ensureScheduled(this)
         ServerSyncWorker.ensurePeriodicScheduled(this)
         NotificationHelper.createNotificationChannels(this)

@@ -20,7 +20,9 @@ object SyncModels {
     const val RECORD_TYPE_NUTRITION = "nutrition"
     const val RECORD_TYPE_TOTAL_CALORIES_BURNED = "total_calories_burned"
     const val RECORD_TYPE_GOALS = "goals"
+    const val RECORD_TYPE_SETTINGS = "settings"
     const val GOALS_SYNC_ID = "sustenance:goals"
+    const val SETTINGS_SYNC_ID = "sustenance:settings"
     const val DAILY_BURN_PREFIX = "sustenance:burn:day:"
 
     /**
@@ -141,6 +143,27 @@ object SyncModels {
             if (!value.isNaN()) map[metric] = value.toFloat()
         }
         return if (map.isEmpty()) null else map to updatedAt
+    }
+
+    fun settingsToSyncRecord(settingsObj: JSONObject, updatedAtEpochMs: Long, deviceId: String): SyncRecord {
+        val payload = JSONObject()
+            .put("updated_at_epoch_ms", updatedAtEpochMs)
+            .put("settings", settingsObj)
+        return SyncRecord(
+            syncId = SETTINGS_SYNC_ID,
+            recordType = RECORD_TYPE_SETTINGS,
+            payload = payload,
+            deleted = false,
+            version = 1L,
+            originDeviceId = deviceId,
+            updatedAt = Instant.ofEpochMilli(updatedAtEpochMs.coerceAtLeast(0L)).toString(),
+        )
+    }
+
+    fun parseSettingsPayload(payload: JSONObject): Pair<JSONObject, Long>? {
+        val updatedAt = payload.optLong("updated_at_epoch_ms", 0L)
+        val obj = payload.optJSONObject("settings") ?: return null
+        return obj to updatedAt
     }
 
     fun nutritionToJson(r: NutritionRecord): JSONObject = JSONObject().apply {

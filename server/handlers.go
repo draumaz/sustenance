@@ -5,11 +5,13 @@ import (
 	"crypto/subtle"
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 //go:embed web/index.html
@@ -20,6 +22,7 @@ const maxPushBodyBytes = 16 << 20 // 16 MiB
 type Server struct {
 	store     *Store
 	authToken string
+	startedAt time.Time
 	mux       *http.ServeMux
 }
 
@@ -27,6 +30,7 @@ func NewServer(store *Store, authToken string) *Server {
 	s := &Server{
 		store:     store,
 		authToken: authToken,
+		startedAt: time.Now(),
 		mux:       http.NewServeMux(),
 	}
 	s.mux.HandleFunc("GET /{$}", s.handleRoot)
@@ -34,6 +38,10 @@ func NewServer(store *Store, authToken string) *Server {
 	s.mux.HandleFunc("GET /v1/ping", s.requireAuth(s.handlePing))
 	s.mux.HandleFunc("GET /v1/dashboard", s.requireAuth(s.handleDashboard))
 	s.mux.HandleFunc("GET /v1/calendar", s.requireAuth(s.handleCalendar))
+	s.mux.HandleFunc("GET /v1/admin/overview", s.requireAuth(s.handleAdminOverview))
+	s.mux.HandleFunc("GET /v1/admin/export", s.requireAuth(s.handleAdminExport))
+	s.mux.HandleFunc("POST /v1/admin/vacuum", s.requireAuth(s.handleAdminVacuum))
+	s.mux.HandleFunc("POST /v1/admin/purge-tombstones", s.requireAuth(s.handleAdminPurgeTombstones))
 	s.mux.HandleFunc("POST /v1/sync/push", s.requireAuth(s.handlePush))
 	s.mux.HandleFunc("GET /v1/sync/pull", s.requireAuth(s.handlePull))
 	return s
@@ -115,6 +123,55 @@ func (s *Server) handleCalendar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, r, http.StatusOK, cal)
+}
+
+func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
+	uptime := int64(time.Since(s.startedAt).Seconds())
+	ov, err := s.store.AdminOverview(uptime)
+	if err != nil {
+		writeJSON(w, r, http.StatusInternalServerError, ErrorResponse{Error: err.Error()})
+		return
+	}
+	writeJSON(w, r, http.StatusOK, ov)
+}
+
+func (s *Server) handleAdminExport(w http.ResponseWriter, r *http.Request) {
+	records, err := s.store.ExportAllActive()
+	if err != nil {
+		writeJSON(w, r, http.StatusInternalServerError, ErrorResponse{Error: err.Error()})
+		return
+	}
+	filename := fmt.Sprintf("sustenance-backup-%s.json", time.Now().UTC().Format("2006-01-02"))
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"exported_at": time.Now().UTC().Format(time.RFC3339),
+		"version":     ServerVersion,
+		"count":       len(records),
+		"records":     records,
+	})
+}
+
+func (s *Server) handleAdminVacuum(w http.ResponseWriter, r *http.Request) {
+	before, after, err := s.store.Vacuum()
+	if err != nil {
+		writeJSON(w, r, http.StatusInternalServerError, ErrorResponse{Error: err.Error()})
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]int64{
+		"before_bytes": before,
+		"after_bytes":  after,
+	})
+}
+
+func (s *Server) handleAdminPurgeTombstones(w http.ResponseWriter, r *http.Request) {
+	purged, err := s.store.PurgeTombstones()
+	if err != nil {
+		writeJSON(w, r, http.StatusInternalServerError, ErrorResponse{Error: err.Error()})
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]int64{
+		"purged": purged,
+	})
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {

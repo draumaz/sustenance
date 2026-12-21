@@ -169,6 +169,31 @@ func TestGoalsLastWriteWins(t *testing.T) {
 	if pushResp.Accepted != 0 {
 		t.Fatalf("expected stale goals update to be rejected, got accepted=%d", pushResp.Accepted)
 	}
+
+	// Settings also use last-write-wins by updated_at_epoch_ms.
+	res = doReq(t, srv, "POST", "/v1/sync/push", "test-secret", PushRequest{
+		DeviceID: "device-a",
+		Upserts: []SyncRecord{{
+			SyncID:     "sustenance:settings",
+			RecordType: RecordTypeSettings,
+			Payload:    json.RawMessage(`{"updated_at_epoch_ms":5000,"settings":{"keto_mode":true}}`),
+		}},
+	})
+	if res.Code != http.StatusOK {
+		t.Fatalf("settings push failed: %d", res.Code)
+	}
+	res = doReq(t, srv, "POST", "/v1/sync/push", "test-secret", PushRequest{
+		DeviceID: "device-b",
+		Upserts: []SyncRecord{{
+			SyncID:     "sustenance:settings",
+			RecordType: RecordTypeSettings,
+			Payload:    json.RawMessage(`{"updated_at_epoch_ms":3000,"settings":{"keto_mode":false}}`),
+		}},
+	})
+	_ = json.NewDecoder(res.Body).Decode(&pushResp)
+	if pushResp.Accepted != 0 {
+		t.Fatalf("expected stale settings update to be rejected, got accepted=%d", pushResp.Accepted)
+	}
 }
 
 func TestGzipPushAndPull(t *testing.T) {
@@ -279,5 +304,17 @@ func TestDashboardEndpointAndHTML(t *testing.T) {
 	}
 	if cal.Month != "2026-12" || len(cal.Days) != 1 || cal.Days[0] != "2026-12-20" {
 		t.Fatalf("unexpected calendar response: %+v", cal)
+	}
+
+	adminRes := doReq(t, srv, "GET", "/v1/admin/overview", "test-secret", nil)
+	if adminRes.Code != http.StatusOK {
+		t.Fatalf("admin overview failed: %d %s", adminRes.Code, adminRes.Body.String())
+	}
+	var ov AdminOverviewResponse
+	if err := json.NewDecoder(adminRes.Body).Decode(&ov); err != nil {
+		t.Fatalf("decode admin overview: %v", err)
+	}
+	if ov.TotalActive != 3 || len(ov.Devices) != 1 || len(ov.RecentEvents) != 3 {
+		t.Fatalf("unexpected admin overview: %+v", ov)
 	}
 }
