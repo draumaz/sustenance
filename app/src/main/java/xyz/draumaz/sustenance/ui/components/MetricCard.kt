@@ -104,12 +104,12 @@ fun MetricCard(
             view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             onClick()
         },
-        modifier = modifier.metricFlyIn(summary.metric, RoundedCornerShape(20.dp)).height(50.dp).fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        modifier = modifier.metricFlyIn(summary.metric, RoundedCornerShape(18.dp)).height(48.dp).fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
         color = containerColor,
         border = selectionBorder(selected),
     ) {
-        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp))) {
+        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))) {
             if (showProgress && animatedProgress > 0.001f) {
                 Box(
                     Modifier
@@ -150,7 +150,7 @@ fun MetricItemContent(
         val iconShape = ExpressiveShapes.forKey(summary.metric.name).toShape()
         Box(
             Modifier
-                .size(if (isCompact) 30.dp else 38.dp)
+                .size(if (isCompact) 28.dp else 38.dp)
                 .clip(iconShape)
                 .background(if (hasFill) Color.Black.copy(alpha = 0.25f) else accent.copy(alpha = 0.22f)),
             contentAlignment = Alignment.Center,
@@ -159,7 +159,7 @@ fun MetricItemContent(
                 imageVector = if (locked) Icons.Rounded.Lock else summary.metric.icon,
                 contentDescription = null,
                 tint = if (hasFill) Color.White else accent,
-                modifier = Modifier.size(if (isCompact) 16.dp else 20.dp),
+                modifier = Modifier.size(if (isCompact) 15.dp else 20.dp),
             )
         }
         Spacer(Modifier.width(8.dp))

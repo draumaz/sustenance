@@ -131,6 +131,7 @@ private fun num(value: Number): String = String.format(Locale.US, "%.0f", value.
 private fun unitFor(metric: Metric): String = when (metric) {
     Metric.TOTAL_CALORIES, Metric.FOOD, Metric.CALORIC_BALANCE -> "kcal"
     Metric.SODIUM -> "mg"
+    Metric.WEIGHT -> "kg"
     else -> "g"
 }
 
@@ -145,6 +146,7 @@ private fun labelFor(metric: Metric, netCarbs: Boolean): String = when (metric) 
     Metric.SODIUM -> "Sodium"
     Metric.SUGAR -> "Sugar"
     Metric.FIBER -> "Fibre"
+    Metric.WEIGHT -> "Weight"
 }
 
 /**

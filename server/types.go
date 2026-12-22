@@ -7,13 +7,14 @@ const (
 
 	RecordTypeNutrition           = "nutrition"
 	RecordTypeTotalCaloriesBurned = "total_calories_burned"
+	RecordTypeWeight              = "weight"
 	RecordTypeGoals               = "goals"
 	RecordTypeSettings            = "settings"
 )
 
 func isValidRecordType(t string) bool {
 	switch t {
-	case RecordTypeNutrition, RecordTypeTotalCaloriesBurned, RecordTypeGoals, RecordTypeSettings:
+	case RecordTypeNutrition, RecordTypeTotalCaloriesBurned, RecordTypeWeight, RecordTypeGoals, RecordTypeSettings:
 		return true
 	default:
 		return false

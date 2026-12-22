@@ -46,6 +46,7 @@
     <string name="metric_fiber">Fiber</string>
     <string name="metric_fibre">Fibre</string>
     <string name="metric_net_carbs">Net carbs</string>
+    <string name="metric_weight">Weight</string>
 
     <string name="nutrition_facts">Nutrition Facts</string>
     <string name="daily_value_header">% Daily Value*</string>
@@ -68,6 +69,8 @@
     <string name="unit_g">g</string>
     <string name="unit_mg">mg</string>
     <string name="unit_hr">hr</string>
+    <string name="unit_kg">kg</string>
+    <string name="unit_lb">lb</string>
 
     <string name="grams_label">GRAMS</string>
     <string name="less">Less</string>
@@ -102,6 +105,10 @@
     <string name="section_about">About</string>
     <string name="dynamic_color">Dynamic color</string>
     <string name="dynamic_color_summary">Match your wallpaper colors (Android 12+)</string>
+    <string name="weight_unit">Weight unit</string>
+    <string name="weight_unit_summary">Display body weight in pounds or kilograms</string>
+    <string name="weight_unit_lb">Pounds (lb)</string>
+    <string name="weight_unit_kg">Kilograms (kg)</string>
     <string name="keto_mode">Net Carb Mode</string>
     <string name="keto_mode_summary">Show carbs minus fiber</string>
     <string name="gram_increment">Gram increment</string>

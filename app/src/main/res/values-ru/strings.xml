@@ -44,6 +44,7 @@
     <string name="metric_fiber">Клетчатка</string>
     <string name="metric_fibre">Клетчатка</string>
     <string name="metric_net_carbs">Чистые углеводы</string>
+    <string name="metric_weight">Вес</string>
 
     <string name="nutrition_facts">Пищевая ценность</string>
     <string name="daily_value_header">% сут. нормы*</string>
@@ -66,6 +67,8 @@
     <string name="unit_g">г</string>
     <string name="unit_mg">мг</string>
     <string name="unit_hr">ч</string>
+    <string name="unit_kg">кг</string>
+    <string name="unit_lb">фунт</string>
 
     <string name="grams_label">ГРАММ</string>
     <string name="less">Меньше</string>
@@ -100,6 +103,10 @@
     <string name="section_about">О приложении</string>
     <string name="dynamic_color">Динамические цвета</string>
     <string name="dynamic_color_summary">Использовать цвета системных обоев (Android 12+)</string>
+    <string name="weight_unit">Единица веса</string>
+    <string name="weight_unit_summary">Показывать вес тела в фунтах или килограммах</string>
+    <string name="weight_unit_lb">Фунты (фунт)</string>
+    <string name="weight_unit_kg">Килограммы (кг)</string>
     <string name="keto_mode">Режим чистых углеводов</string>
     <string name="keto_mode_summary">Показывать углеводы за вычетом клетчатки</string>
     <string name="gram_increment">Шаг изменения в граммах</string>

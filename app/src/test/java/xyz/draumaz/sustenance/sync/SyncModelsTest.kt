@@ -2,6 +2,7 @@ package xyz.draumaz.sustenance.sync
 
 import androidx.health.connect.client.records.NutritionRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
+import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.units.Energy
@@ -84,6 +85,25 @@ class SyncModelsTest {
         assertEquals(312.5, restored!!.energy.inKilocalories, 0.01)
         assertEquals("hc:burn:fitbit:42", restored.metadata.clientRecordId)
         assertEquals(Metadata.RECORDING_METHOD_AUTOMATICALLY_RECORDED, restored.metadata.recordingMethod)
+    }
+
+    @Test
+    fun `weight record round-trips through JSON preserving kilograms and timestamp`() {
+        val time = Instant.parse("2026-12-20T07:30:00Z")
+        val record = WeightRecord(
+            time = time,
+            zoneOffset = ZoneOffset.ofHours(-8),
+            weight = Mass.kilograms(74.8),
+            metadata = Metadata.autoRecorded(device = Device(type = Device.TYPE_SCALE)),
+        )
+
+        val json = SyncModels.weightToJson(record)
+        val restored = SyncModels.jsonToWeight("hc:weight:withings:9", 1L, json)
+        assertNotNull(restored)
+        assertEquals(74.8, restored!!.weight.inKilograms, 0.01)
+        assertEquals(time, restored.time)
+        assertEquals(ZoneOffset.ofHours(-8), restored.zoneOffset)
+        assertEquals("hc:weight:withings:9", restored.metadata.clientRecordId)
     }
 
     @Test

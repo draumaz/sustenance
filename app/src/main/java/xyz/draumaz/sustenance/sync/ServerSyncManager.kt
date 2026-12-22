@@ -8,6 +8,7 @@ import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.NutritionRecord
 import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
+import androidx.health.connect.client.records.WeightRecord
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -206,6 +207,7 @@ class ServerSyncManager(
         val readableTypes = buildSet {
             if (HealthPermission.getReadPermission(NutritionRecord::class) in granted) add(NutritionRecord::class)
             if (HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class) in granted) add(TotalCaloriesBurnedRecord::class)
+            if (HealthPermission.getReadPermission(WeightRecord::class) in granted) add(WeightRecord::class)
         }
 
         val upserts = mutableListOf<SyncRecord>()
@@ -217,14 +219,19 @@ class ServerSyncManager(
             val hasHistory = HealthConnectManager.PERMISSION_READ_HISTORY in granted
             val canReadNutrition = NutritionRecord::class in readableTypes
             val canReadBurn = TotalCaloriesBurnedRecord::class in readableTypes
+            val canReadWeight = WeightRecord::class in readableTypes
             val zone = ZoneId.systemDefault()
             val currentToken = state.hcChangesToken
             if (currentToken == null) {
                 // First sync or after reset: request token first so concurrent writes aren't missed,
-                // then scan all nutrition logs + coalesced daily calorie-burn totals.
+                // then scan all nutrition logs, weight entries, and coalesced daily calorie-burn totals.
                 nextToken = healthConnect.requestSyncChangesToken(readableTypes)
                 if (canReadNutrition) {
                     val all = healthConnect.readAllRecordsForSync(NutritionRecord::class, hasHistory)
+                    collectForPush(all, deviceId, upserts, mappingsToSave)
+                }
+                if (canReadWeight) {
+                    val all = healthConnect.readAllRecordsForSync(WeightRecord::class, hasHistory)
                     collectForPush(all, deviceId, upserts, mappingsToSave)
                 }
                 if (canReadBurn) {
@@ -261,11 +268,12 @@ class ServerSyncManager(
                         expired = true
                         break
                     }
-                    val changedNutrition = mutableListOf<Record>()
+                    val changedDirect = mutableListOf<Record>()
                     resp.changes.forEach { change ->
                         when (change) {
                             is UpsertionChange -> when (val rec = change.record) {
-                                is NutritionRecord -> changedNutrition += rec
+                                is NutritionRecord -> changedDirect += rec
+                                is WeightRecord -> changedDirect += rec
                                 is TotalCaloriesBurnedRecord -> {
                                     // Skip daily burn buckets pulled from another device to avoid echo loops.
                                     val cid = rec.metadata.clientRecordId.orEmpty()
@@ -283,7 +291,7 @@ class ServerSyncManager(
                             }
                         }
                     }
-                    collectForPush(changedNutrition, deviceId, upserts, mappingsToSave)
+                    collectForPush(changedDirect, deviceId, upserts, mappingsToSave)
                     token = resp.nextChangesToken
                 } while (resp.hasMore)
 
@@ -291,6 +299,10 @@ class ServerSyncManager(
                     nextToken = healthConnect.requestSyncChangesToken(readableTypes)
                     if (canReadNutrition) {
                         val all = healthConnect.readAllRecordsForSync(NutritionRecord::class, hasHistory)
+                        collectForPush(all, deviceId, upserts, mappingsToSave)
+                    }
+                    if (canReadWeight) {
+                        val all = healthConnect.readAllRecordsForSync(WeightRecord::class, hasHistory)
                         collectForPush(all, deviceId, upserts, mappingsToSave)
                     }
                     if (canReadBurn) {
@@ -373,9 +385,9 @@ class ServerSyncManager(
         for (record in records) {
             val syncRec = SyncModels.toSyncRecord(record, deviceId) ?: continue
             upserts += syncRec
-            // Only map NutritionRecords locally (the ones users can delete); calorie-burn history
-            // can easily exceed 100k watch samples and is deduplicated via origin_device_id + clientRecordId.
-            if (record is NutritionRecord) {
+            // Map NutritionRecords and WeightRecords locally so deletions propagate; calorie-burn
+            // history can exceed 100k watch samples and is coalesced by calendar day instead.
+            if (record is NutritionRecord || record is WeightRecord) {
                 mappings += Triple(record.metadata.id, syncRec.syncId, syncRec.recordType)
             }
         }
@@ -385,6 +397,7 @@ class ServerSyncManager(
         val deviceId = state.deviceId
         val canWriteNutrition = HealthPermission.getWritePermission(NutritionRecord::class) in granted
         val canWriteBurn = healthConnect.syncCaloriesWritePermission in granted
+        val canWriteWeight = healthConnect.syncWeightWritePermission in granted
         val syncGoalsEnabled = settings.syncServerGoalsEnabled.first()
         val syncSettingsEnabled = settings.syncServerSettingsEnabled.first()
 
@@ -401,10 +414,13 @@ class ServerSyncManager(
             val page = client.pull(since = cursor, limit = PULL_PAGE_SIZE, excludeDevice = deviceId).getOrThrow()
             val nutritionUpserts = mutableListOf<NutritionRecord>()
             val burnUpserts = mutableListOf<TotalCaloriesBurnedRecord>()
+            val weightUpserts = mutableListOf<WeightRecord>()
             val nutritionDeleteClientIds = mutableListOf<String>()
             val nutritionDeleteHcIds = mutableListOf<String>()
             val burnDeleteClientIds = mutableListOf<String>()
             val burnDeleteHcIds = mutableListOf<String>()
+            val weightDeleteClientIds = mutableListOf<String>()
+            val weightDeleteHcIds = mutableListOf<String>()
             var goalsChanged = false
 
             for (rec in page.records) {
@@ -432,6 +448,17 @@ class ServerSyncManager(
                                 ?.let { burnUpserts += it }
                         }
                     }
+                    SyncModels.RECORD_TYPE_WEIGHT -> {
+                        if (!canWriteWeight) continue
+                        if (rec.deleted) {
+                            weightDeleteClientIds += rec.syncId
+                            weightDeleteHcIds += state.findHcIdsForSyncId(rec.syncId)
+                        } else {
+                            if (rec.syncId.startsWith("hc:") && state.findHcIdsForSyncId(rec.syncId).isNotEmpty()) continue
+                            rec.payload?.let { SyncModels.jsonToWeight(rec.syncId, rec.version, it) }
+                                ?.let { weightUpserts += it }
+                        }
+                    }
                     SyncModels.RECORD_TYPE_GOALS -> {
                         if (syncGoalsEnabled && !rec.deleted && rec.payload != null) {
                             SyncModels.parseGoalsPayload(rec.payload)?.let { (map, updatedMs) ->
@@ -451,18 +478,22 @@ class ServerSyncManager(
 
             if (nutritionUpserts.isNotEmpty()) healthConnect.upsertSyncedRecords(nutritionUpserts)
             if (burnUpserts.isNotEmpty()) healthConnect.replaceSyncedDailyBurnRecords(burnUpserts)
+            if (weightUpserts.isNotEmpty()) healthConnect.upsertSyncedRecords(weightUpserts)
             if (nutritionDeleteClientIds.isNotEmpty() || nutritionDeleteHcIds.isNotEmpty()) {
                 healthConnect.deleteSyncedRecords(NutritionRecord::class, nutritionDeleteHcIds, nutritionDeleteClientIds)
             }
             if (burnDeleteClientIds.isNotEmpty() || burnDeleteHcIds.isNotEmpty()) {
                 healthConnect.deleteSyncedRecords(TotalCaloriesBurnedRecord::class, burnDeleteHcIds, burnDeleteClientIds)
             }
+            if (weightDeleteClientIds.isNotEmpty() || weightDeleteHcIds.isNotEmpty()) {
+                healthConnect.deleteSyncedRecords(WeightRecord::class, weightDeleteHcIds, weightDeleteClientIds)
+            }
             if (goalsChanged) {
                 healthConnect.notifyExternalChange()
             }
 
-            totalPulled += nutritionUpserts.size + burnUpserts.size +
-                nutritionDeleteClientIds.size + burnDeleteClientIds.size +
+            totalPulled += nutritionUpserts.size + burnUpserts.size + weightUpserts.size +
+                nutritionDeleteClientIds.size + burnDeleteClientIds.size + weightDeleteClientIds.size +
                 if (goalsChanged) 1 else 0
 
             cursor = page.nextSeq

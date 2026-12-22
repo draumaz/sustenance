@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MonitorWeight
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Psychology
@@ -155,6 +156,7 @@ import xyz.draumaz.sustenance.ui.components.isExpandedWindow
 import xyz.draumaz.sustenance.ui.components.PaneMargin
 import xyz.draumaz.sustenance.ui.components.rememberPaneSplit
 import xyz.draumaz.sustenance.data.VerificationStatus
+import xyz.draumaz.sustenance.data.WeightUnit
 import xyz.draumaz.sustenance.BuildConfig
 import xyz.draumaz.sustenance.data.SettingsRepository
 import xyz.draumaz.sustenance.data.parseDecimal
@@ -849,6 +851,14 @@ fun SettingsScreen(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
 
+            val weightUnit by vm.weightUnit.collectAsStateWithLifecycle()
+            WeightUnitRow(
+                selected = weightUnit,
+                onSelect = vm::setWeightUnit,
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
+
             SettingRow(
                 icon = Icons.Rounded.HealthAndSafety,
                 title = stringResource(R.string.launch_hc),
@@ -878,13 +888,18 @@ fun SettingsScreen(
             var tempToken by remember { mutableStateOf<String?>(null) }
             var tokenVisible by remember { mutableStateOf(false) }
             var testingConnection by remember { mutableStateOf(false) }
-            var hasBurnWritePermission by remember { mutableStateOf(true) }
+            var hasSyncWritePermissions by remember { mutableStateOf(true) }
 
-            val burnPerm = appContext.healthConnect.syncCaloriesWritePermission
-            val burnPermLauncher = rememberLauncherForActivityResult(
+            val syncWritePerms = remember {
+                setOf(
+                    appContext.healthConnect.syncCaloriesWritePermission,
+                    appContext.healthConnect.syncWeightWritePermission,
+                )
+            }
+            val syncWritePermLauncher = rememberLauncherForActivityResult(
                 PermissionController.createRequestPermissionResultContract()
             ) { granted ->
-                hasBurnWritePermission = burnPerm in granted
+                hasSyncWritePermissions = syncWritePerms.all { it in granted }
             }
 
             // Android 17 (API 37) requires ACCESS_LOCAL_NETWORK to reach LAN IPs (e.g. 192.168.x.x).
@@ -906,7 +921,7 @@ fun SettingsScreen(
             LaunchedEffect(syncEnabled) {
                 if (syncEnabled) {
                     val granted = runCatching { appContext.healthConnect.grantedPermissions() }.getOrDefault(emptySet())
-                    hasBurnWritePermission = burnPerm in granted
+                    hasSyncWritePermissions = syncWritePerms.all { it in granted }
                     if (needsLocalNetworkPerm && !hasLocalNetworkPerm) {
                         localNetworkLauncher.launch(localNetworkPerm)
                     }
@@ -1200,13 +1215,13 @@ fun SettingsScreen(
                     },
                 )
 
-                if (!hasBurnWritePermission) {
+                if (!hasSyncWritePermissions) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
                     SettingRow(
                         icon = Icons.Rounded.HealthAndSafety,
                         title = stringResource(R.string.sync_server_burn_permission),
                         subtitle = stringResource(R.string.sync_server_burn_permission_summary),
-                        onClick = { burnPermLauncher.launch(setOf(burnPerm)) },
+                        onClick = { syncWritePermLauncher.launch(syncWritePerms) },
                     )
                 }
             }
@@ -1559,6 +1574,58 @@ private fun SettingRow(
         if (content != null) {
             Spacer(Modifier.size(16.dp))
             content()
+        }
+    }
+}
+
+@Composable
+private fun WeightUnitRow(
+    selected: WeightUnit,
+    onSelect: (WeightUnit) -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
+    val title = stringResource(R.string.weight_unit)
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val (bg, fg) = expressiveContainerPair(title)
+            ShapeBadge(Icons.Rounded.MonitorWeight, ExpressiveShapes.forKey(title), size = 40.dp, container = bg, content = fg)
+            Spacer(Modifier.size(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
+                Text(
+                    stringResource(R.string.weight_unit_summary),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        val units = WeightUnit.entries
+        SingleChoiceSegmentedButtonRow(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+        ) {
+            units.forEachIndexed { index, unit ->
+                SegmentedButton(
+                    selected = unit == selected,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        onSelect(unit)
+                    },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = units.size),
+                ) {
+                    Text(
+                        stringResource(
+                            if (unit == WeightUnit.LB) R.string.weight_unit_lb else R.string.weight_unit_kg
+                        )
+                    )
+                }
+            }
         }
     }
 }

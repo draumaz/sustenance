@@ -3,6 +3,7 @@ package xyz.draumaz.sustenance.sync
 import androidx.health.connect.client.records.NutritionRecord
 import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
+import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.units.Energy
@@ -19,6 +20,7 @@ import kotlin.math.roundToLong
 object SyncModels {
     const val RECORD_TYPE_NUTRITION = "nutrition"
     const val RECORD_TYPE_TOTAL_CALORIES_BURNED = "total_calories_burned"
+    const val RECORD_TYPE_WEIGHT = "weight"
     const val RECORD_TYPE_GOALS = "goals"
     const val RECORD_TYPE_SETTINGS = "settings"
     const val GOALS_SYNC_ID = "sustenance:goals"
@@ -86,6 +88,7 @@ object SyncModels {
         return when (record) {
             is NutritionRecord -> "hc:nutrition:$origin:$hcId"
             is TotalCaloriesBurnedRecord -> "hc:burn:$origin:$hcId"
+            is WeightRecord -> "hc:weight:$origin:$hcId"
             else -> "hc:other:$origin:$hcId"
         }
     }
@@ -93,6 +96,7 @@ object SyncModels {
     fun recordTypeFor(record: Record): String? = when (record) {
         is NutritionRecord -> RECORD_TYPE_NUTRITION
         is TotalCaloriesBurnedRecord -> RECORD_TYPE_TOTAL_CALORIES_BURNED
+        is WeightRecord -> RECORD_TYPE_WEIGHT
         else -> null
     }
 
@@ -101,6 +105,7 @@ object SyncModels {
         val payload = when (record) {
             is NutritionRecord -> nutritionToJson(record)
             is TotalCaloriesBurnedRecord -> caloriesBurnedToJson(record)
+            is WeightRecord -> weightToJson(record)
             else -> return null
         }
         return SyncRecord(
@@ -241,6 +246,29 @@ object SyncModels {
             startZoneOffset = startOffset,
             endZoneOffset = endOffset,
             energy = Energy.kilocalories(kcal),
+            metadata = Metadata.autoRecorded(
+                device = Device(type = Device.TYPE_UNKNOWN),
+                clientRecordId = syncId,
+                clientRecordVersion = maxOf(version, System.currentTimeMillis()),
+            ),
+        )
+    }
+
+    fun weightToJson(r: WeightRecord): JSONObject = JSONObject().apply {
+        put("time", r.time.toString())
+        r.zoneOffset?.let { put("zone_offset", it.id) }
+        put("weight_kg", r.weight.inKilograms)
+    }
+
+    fun jsonToWeight(syncId: String, version: Long, json: JSONObject): WeightRecord? {
+        val time = runCatching { Instant.parse(json.getString("time")) }.getOrNull() ?: return null
+        val kg = json.optDouble("weight_kg", Double.NaN).takeIf { !it.isNaN() && it > 0.0 } ?: return null
+        val offset = json.optString("zone_offset").takeIf { it.isNotEmpty() }
+            ?.let { runCatching { ZoneOffset.of(it) }.getOrNull() }
+        return WeightRecord(
+            time = time,
+            zoneOffset = offset,
+            weight = Mass.kilograms(kg),
             metadata = Metadata.autoRecorded(
                 device = Device(type = Device.TYPE_UNKNOWN),
                 clientRecordId = syncId,

@@ -384,16 +384,18 @@ fun DashboardScreen(
 
                             val currentData = data ?: summariesMap[dateOffset] ?: summariesMap[0] ?: manager.initialSummaries()
 
-                            // Burned and eaten share the half-width row; the balance between
-                            // them gets the full-width card beneath.
+                            // Burned and eaten share the half-width row; the balance, optional
+                            // fasting timer, and weight sit as full-width bars beneath.
                             val energyMetrics = listOf(Metric.TOTAL_CALORIES, Metric.FOOD)
                             val balanceMetric = listOf(Metric.CALORIC_BALANCE)
+                            val weightMetric = listOf(Metric.WEIGHT)
                             val microMetrics = listOf(Metric.SUGAR, Metric.SATURATED_FAT, Metric.SODIUM)
 
                             val energyGroup = currentData.filter { it.metric in energyMetrics }
                             val balanceGroup = currentData.filter { it.metric in balanceMetric }
+                            val weightGroup = currentData.filter { it.metric in weightMetric }
                             val microsGroup = microMetrics.mapNotNull { m -> currentData.find { it.metric == m } }
-                            val macrosGroup = currentData.filter { it.metric !in (energyMetrics + balanceMetric + microMetrics) }
+                            val macrosGroup = currentData.filter { it.metric !in (energyMetrics + balanceMetric + weightMetric + microMetrics) }
 
                             ReadableGutter { gutter ->
                             LazyColumn(
@@ -406,12 +408,16 @@ fun DashboardScreen(
                                     },
                                 contentPadding = PaddingValues(
                                     start = 16.dp + gutter, end = 16.dp + gutter,
-                                    top = inner.calculateTopPadding() + 3.dp,
-                                    bottom = bottomInset + if (roomy) 32.dp else 16.dp,
+                                    top = inner.calculateTopPadding() + 6.dp,
+                                    bottom = bottomInset + if (roomy) 20.dp else 14.dp,
                                 ),
-                                verticalArrangement = if (roomy) Arrangement.spacedBy(8.dp) else Arrangement.SpaceBetween,
+                                verticalArrangement = if (roomy) {
+                                    Arrangement.spacedBy(10.dp)
+                                } else {
+                                    spaceBetweenWithMinGap(10.dp)
+                                },
                             ) {
-                                if (energyGroup.isNotEmpty() || balanceGroup.isNotEmpty() || lastLogTimerEnabled) {
+                                if (energyGroup.isNotEmpty() || balanceGroup.isNotEmpty() || lastLogTimerEnabled || weightGroup.isNotEmpty()) {
                                     item {
                                         MetricSection(
                                             title = stringResource(R.string.section_energy),
@@ -443,6 +449,20 @@ fun DashboardScreen(
                                                         goalHours = fastingGoalHours,
                                                         currentTime = currentTime,
                                                         onClick = onTimerClick
+                                                    )
+                                                }
+                                                weightGroup.forEach { summary ->
+                                                    MetricCard(
+                                                        summary = summary,
+                                                        containerColor = tileContainer(),
+                                                        selected = summary.metric == selectedMetric,
+                                                        onClick = {
+                                                            if (summary.granted) {
+                                                                onOpenMetric(summary.metric, targetOffset)
+                                                            } else {
+                                                                onManagePermissions()
+                                                            }
+                                                        }
                                                     )
                                                 }
                                             }
@@ -490,6 +510,38 @@ fun DashboardScreen(
             }
         }
 }
+
+/**
+ * Spreads items from top to bottom like [Arrangement.SpaceBetween] when they fit in the viewport,
+ * while guaranteeing at least [minGap] between items when the list overflows and scrolls.
+ */
+private fun spaceBetweenWithMinGap(minGap: androidx.compose.ui.unit.Dp): Arrangement.Vertical =
+    object : Arrangement.Vertical {
+        override val spacing = minGap
+        override fun androidx.compose.ui.unit.Density.arrange(
+            totalSize: Int,
+            sizes: IntArray,
+            outPositions: IntArray,
+        ) {
+            if (sizes.isEmpty()) return
+            if (sizes.size == 1) {
+                outPositions[0] = 0
+                return
+            }
+            val minGapPx = minGap.roundToPx()
+            val occupied = sizes.sum()
+            val gap = if (occupied + minGapPx * (sizes.size - 1) <= totalSize) {
+                (totalSize - occupied).toFloat() / (sizes.size - 1)
+            } else {
+                minGapPx.toFloat()
+            }
+            var pos = 0f
+            for (i in sizes.indices) {
+                outPositions[i] = pos.toInt()
+                pos += sizes[i] + gap
+            }
+        }
+    }
 
 private val PullThreshold = 72.dp
 private const val PullResistance = 0.5f
@@ -546,7 +598,7 @@ private fun MetricSection(
     // Frosted glass on Android 17 QPR2, the navigation pill's material: a wash of the section's
     // usual container colour over a blur of whatever is behind it. The shadow goes, as the
     // pill's does, since it would smudge through a see-through card.
-    val shape = RoundedCornerShape(32.dp)
+    val shape = RoundedCornerShape(28.dp)
     val container = MaterialTheme.colorScheme.surfaceContainerHigh
     Surface(
         modifier = modifier
@@ -557,7 +609,7 @@ private fun MetricSection(
         shadowElevation = if (GlassSupported) 0.dp else 6.dp
     ) {
         Column(
-            modifier = Modifier.padding(16.dp)
+            modifier = Modifier.padding(horizontal = 15.dp, vertical = 14.dp)
         ) {
             Text(
                 text = title.uppercase(),
@@ -565,13 +617,13 @@ private fun MetricSection(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary,
                 letterSpacing = 1.sp,
-                modifier = Modifier.padding(bottom = 12.dp, start = 8.dp)
+                modifier = Modifier.padding(bottom = 10.dp, start = 8.dp)
             )
             if (items.isNotEmpty() || extraContent != null) {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
                     maxItemsInEachRow = columns
                 ) {
                     items.forEach { summary ->
@@ -604,11 +656,11 @@ private fun MetricSection(
 
             if (bottomContent != null) {
                 if (items.isNotEmpty() || extraContent != null) {
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(7.dp))
                 }
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     bottomContent()
                 }
@@ -682,12 +734,12 @@ private fun TimerChip(
             onClick()
         },
         modifier = Modifier
-            .height(48.dp)
+            .height(46.dp)
             .fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         color = tileContainer(),
     ) {
-        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))) {
+        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))) {
             if (animatedProgress > 0.001f) {
                 Box(
                     Modifier

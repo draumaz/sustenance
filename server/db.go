@@ -724,6 +724,13 @@ func eventPreview(recType, payload string, deleted bool) string {
 		if json.Unmarshal([]byte(payload), &b) == nil {
 			return fmt.Sprintf("%.0f kcal burned", b.EnergyKcal)
 		}
+	case RecordTypeWeight:
+		var w struct {
+			WeightKg float64 `json:"weight_kg"`
+		}
+		if json.Unmarshal([]byte(payload), &w) == nil && w.WeightKg > 0 {
+			return fmt.Sprintf("%.1f kg", w.WeightKg)
+		}
 	case RecordTypeGoals:
 		return "Daily goals"
 	case RecordTypeSettings:

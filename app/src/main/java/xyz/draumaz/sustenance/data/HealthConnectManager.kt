@@ -9,6 +9,7 @@ import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.NutritionRecord
 import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
+import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
@@ -94,6 +95,9 @@ class HealthConnectManager(internal val context: Context) {
 
     /** Extra write permission needed to pull burned-calorie records from a sync server. */
     val syncCaloriesWritePermission: String = HealthPermission.getWritePermission(TotalCaloriesBurnedRecord::class)
+
+    /** Extra write permission needed to pull weight records from a sync server. */
+    val syncWeightWritePermission: String = HealthPermission.getWritePermission(WeightRecord::class)
 
     /** Extra access requested only after data permissions are held (HC requires a separate step). */
     val extraPermissions: Set<String> = setOf(PERMISSION_READ_IN_BACKGROUND, PERMISSION_READ_HISTORY)
@@ -255,7 +259,8 @@ class HealthConnectManager(internal val context: Context) {
     suspend fun readDashboard(
         goals: Map<Metric, Float> = emptyMap(),
         isKeto: Boolean = false,
-        dateOffset: Int = 0
+        dateOffset: Int = 0,
+        weightUnit: WeightUnit = WeightUnit.defaultForRegion(),
     ): List<MetricSummary> = coroutineScope {
         val granted = runCatchingCancellable { grantedPermissions() }.getOrDefault(emptySet())
         val deferredSummaries = Metric.entries.map { metric ->
@@ -265,7 +270,7 @@ class HealthConnectManager(internal val context: Context) {
                 if (!has) {
                     MetricSummary(metric, "-", null, hasData = false, granted = false, goal = goal)
                 } else {
-                    runCatchingCancellable { summarize(metric, goal, dateOffset) }
+                    runCatchingCancellable { summarize(metric, goal, dateOffset, weightUnit) }
                         .getOrElse { e ->
                             // Lock the tile only when the permission is verifiably gone right now;
                             // anything else (IPC hiccup, one failed record type) stays "no data"
@@ -339,17 +344,24 @@ class HealthConnectManager(internal val context: Context) {
         }
     }
 
-    private suspend fun summarize(metric: Metric, goal: Float?, dateOffset: Int): MetricSummary {
-        val points = series(metric, days = 7 + dateOffset)
-        if (points.size <= dateOffset) {
-            return MetricSummary(metric, "-", context.getString(R.string.no_data), hasData = false, granted = true, goal = goal)
-        }
-        val targetIdx = points.size - 1 - dateOffset
-        val spark = points.map { it.value }.take(targetIdx + 1).takeLast(7)
-        val unit = context.getString(metric.unitRes)
-        
+    private fun unitFor(metric: Metric, weightUnit: WeightUnit): String =
+        context.getString(if (metric == Metric.WEIGHT) weightUnit.unitRes else metric.unitRes)
+
+    private suspend fun summarize(
+        metric: Metric,
+        goal: Float?,
+        dateOffset: Int,
+        weightUnit: WeightUnit = WeightUnit.defaultForRegion(),
+    ): MetricSummary {
+        val unit = unitFor(metric, weightUnit)
         return when (metric.kind) {
             MetricKind.DAILY_TOTAL -> {
+                val points = series(metric, days = 7 + dateOffset, weightUnit = weightUnit)
+                if (points.size <= dateOffset) {
+                    return MetricSummary(metric, "-", context.getString(R.string.no_data), hasData = false, granted = true, goal = goal)
+                }
+                val targetIdx = points.size - 1 - dateOffset
+                val spark = points.map { it.value }.take(targetIdx + 1).takeLast(7)
                 val today = points[targetIdx].value
                 val yesterday = if (targetIdx >= 1) points[targetIdx - 1].value else 0f
                 val displayValue = when {
@@ -391,10 +403,13 @@ class HealthConnectManager(internal val context: Context) {
                 )
             }
             MetricKind.LATEST -> {
-                val last = points[targetIdx]
+                val points = latestSeries(metric, days = 90, dateOffset = dateOffset, weightUnit = weightUnit)
+                val last = points.lastOrNull()
+                    ?: return MetricSummary(metric, "-", context.getString(R.string.no_data), hasData = false, granted = true, goal = goal)
+                val spark = points.takeLast(7).map { it.value }
                 MetricSummary(
                     metric = metric,
-                    value = "${metric.formatValue(last.value)}$unit",
+                    value = "${metric.formatValue(last.value)} $unit",
                     caption = context.getString(R.string.as_of, dayFmt.format(last.time.atZone(zone))),
                     hasData = true,
                     granted = true,
@@ -714,12 +729,13 @@ class HealthConnectManager(internal val context: Context) {
         dateOffset: Int = 0,
         /** Net Carb mode: CARBS reads carbs minus fiber. */
         netCarbs: Boolean = false,
+        weightUnit: WeightUnit = WeightUnit.defaultForRegion(),
     ): MetricDetail {
-        val isGoalEditable = !(metric == Metric.FOOD && isCaloricBalanceActive)
+        val isGoalEditable = metric.kind == MetricKind.DAILY_TOTAL && !(metric == Metric.FOOD && isCaloricBalanceActive)
         return runCatchingCancellable {
             val days = if (metric.kind == MetricKind.DAILY_TOTAL) 7 else 90
-            val points = series(metric, days, dateOffset, netCarbs)
-            val unit = context.getString(metric.unitRes)
+            val points = series(metric, days, dateOffset, netCarbs, weightUnit)
+            val unit = unitFor(metric, weightUnit)
 
             if (points.isEmpty()) {
                 return MetricDetail(metric, "-", context.getString(R.string.no_data_recorded), emptyList(), goal = goal, isGoalEditable = isGoalEditable)
@@ -912,14 +928,20 @@ class HealthConnectManager(internal val context: Context) {
 
     // ---- Series builders -----------------------------------------------------------------------
 
-    private suspend fun series(metric: Metric, days: Int, dateOffset: Int = 0, netCarbs: Boolean = false): List<SeriesPoint> =
+    private suspend fun series(
+        metric: Metric,
+        days: Int,
+        dateOffset: Int = 0,
+        netCarbs: Boolean = false,
+        weightUnit: WeightUnit = WeightUnit.defaultForRegion(),
+    ): List<SeriesPoint> =
         when (metric.kind) {
             MetricKind.DAILY_TOTAL -> when {
                 metric == Metric.CALORIC_BALANCE -> caloricBalanceSeries(days, dateOffset)
                 metric == Metric.CARBS && netCarbs -> netCarbsSeries(days, dateOffset)
                 else -> dailyTotalSeries(metric, days, dateOffset)
             }
-            MetricKind.LATEST -> latestSeries(metric, days, dateOffset)
+            MetricKind.LATEST -> latestSeries(metric, days, dateOffset, weightUnit)
         }
 
     /**
@@ -974,14 +996,19 @@ class HealthConnectManager(internal val context: Context) {
         }
     }
 
-    private suspend fun latestSeries(metric: Metric, days: Int, dateOffset: Int = 0): List<SeriesPoint> {
+    private suspend fun latestSeries(
+        metric: Metric,
+        days: Int,
+        dateOffset: Int = 0,
+        weightUnit: WeightUnit = WeightUnit.defaultForRegion(),
+    ): List<SeriesPoint> {
         val baseDate = LocalDate.now().minusDays(dateOffset.toLong())
         val start = baseDate.minusDays((days - 1).toLong()).atStartOfDay(zone).toInstant()
         val end = if (dateOffset == 0) Instant.now() else baseDate.atTime(LocalTime.MAX).atZone(zone).toInstant()
         val records = read(recordClass(metric), start, end)
         return records.mapNotNull { r ->
             val t = recordTime(r) ?: return@mapNotNull null
-            val v = latestValue(metric, r) ?: return@mapNotNull null
+            val v = latestValue(metric, r, weightUnit) ?: return@mapNotNull null
             SeriesPoint(t, v, dayFmt.format(t.atZone(zone)))
         }.sortedBy { it.time }
     }
@@ -1028,10 +1055,11 @@ class HealthConnectManager(internal val context: Context) {
     private fun recordTime(r: Record): Instant? = when (r) {
         is NutritionRecord -> r.startTime
         is TotalCaloriesBurnedRecord -> r.startTime
+        is WeightRecord -> r.time
         else -> null
     }
 
-    private fun latestValue(metric: Metric, r: Record): Float? = when (metric) {
+    private fun latestValue(metric: Metric, r: Record, weightUnit: WeightUnit = WeightUnit.defaultForRegion()): Float? = when (metric) {
         Metric.TOTAL_CALORIES -> (r as? TotalCaloriesBurnedRecord)?.energy?.inKilocalories?.toFloat()
         Metric.FOOD -> (r as? NutritionRecord)?.energy?.inKilocalories?.toFloat()
         Metric.FIBER -> (r as? NutritionRecord)?.dietaryFiber?.inGrams?.toFloat()
@@ -1041,6 +1069,9 @@ class HealthConnectManager(internal val context: Context) {
         Metric.SATURATED_FAT -> (r as? NutritionRecord)?.saturatedFat?.inGrams?.toFloat()
         Metric.SODIUM -> (r as? NutritionRecord)?.sodium?.inMilligrams?.toFloat()
         Metric.SUGAR -> (r as? NutritionRecord)?.sugar?.inGrams?.toFloat()
+        Metric.WEIGHT -> (r as? WeightRecord)?.weight?.let {
+            if (weightUnit == WeightUnit.LB) it.inPounds else it.inKilograms
+        }?.toFloat()
         else -> null
     }
 
@@ -1049,6 +1080,7 @@ class HealthConnectManager(internal val context: Context) {
     private fun recordClass(metric: Metric): KClass<out Record> = when (metric) {
         Metric.TOTAL_CALORIES -> TotalCaloriesBurnedRecord::class
         Metric.CALORIC_BALANCE -> TotalCaloriesBurnedRecord::class // Derived, but need a class for permissions set
+        Metric.WEIGHT -> WeightRecord::class
         Metric.FOOD,
         Metric.FIBER,
         Metric.CARBS,

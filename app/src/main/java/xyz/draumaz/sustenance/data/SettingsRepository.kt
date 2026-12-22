@@ -13,12 +13,30 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import org.json.JSONArray
 import org.json.JSONObject
+import xyz.draumaz.sustenance.R
 import xyz.draumaz.sustenance.util.AiProviders
 import xyz.draumaz.sustenance.util.GeminiManager
+import java.util.Locale
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.settingsDataStore by preferencesDataStore(name = "sustenance_settings")
+
+/** Preferred display unit for body weight. Defaults to the device's region (lbs in US/LR/MM, kg elsewhere). */
+enum class WeightUnit(val storageKey: String, val unitRes: Int) {
+    LB("lb", R.string.unit_lb),
+    KG("kg", R.string.unit_kg);
+
+    companion object {
+        private val IMPERIAL_REGIONS = setOf("US", "LR", "MM")
+
+        fun defaultForRegion(locale: Locale = Locale.getDefault()): WeightUnit =
+            if (locale.country.uppercase(Locale.ROOT) in IMPERIAL_REGIONS) LB else KG
+
+        fun fromStored(value: String?): WeightUnit? =
+            entries.firstOrNull { it.storageKey.equals(value, ignoreCase = true) }
+    }
+}
 
 /** How the app reacts when the same food is logged again within the binge-check window. */
 enum class BingeCheckMode(val storageKey: String) {
@@ -79,6 +97,7 @@ private val Context.secretsDataStore by preferencesDataStore(
 
 class SettingsRepository(private val context: Context) {
     private val dynamicColorKey = booleanPreferencesKey("dynamic_color")
+    private val weightUnitKey = stringPreferencesKey("weight_unit")
     private val ketoModeKey = booleanPreferencesKey("keto_mode")
     private val lastLogTimerEnabledKey = booleanPreferencesKey("last_log_timer_enabled")
     private val judgementalModeKey = booleanPreferencesKey("judgemental_mode")
@@ -120,6 +139,10 @@ class SettingsRepository(private val context: Context) {
 
     val dynamicColor: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
         prefs[dynamicColorKey] ?: false
+    }
+
+    val weightUnit: Flow<WeightUnit> = context.settingsDataStore.data.map { prefs ->
+        WeightUnit.fromStored(prefs[weightUnitKey]) ?: WeightUnit.defaultForRegion()
     }
 
     val ketoMode: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
@@ -348,6 +371,7 @@ class SettingsRepository(private val context: Context) {
         val updatedAt = prefs[settingsUpdatedAtKey] ?: 0L
         val obj = JSONObject().apply {
             put("dynamic_color", prefs[dynamicColorKey] ?: false)
+            put("weight_unit", (WeightUnit.fromStored(prefs[weightUnitKey]) ?: WeightUnit.defaultForRegion()).storageKey)
             put("keto_mode", prefs[ketoModeKey] ?: false)
             put("last_log_timer_enabled", prefs[lastLogTimerEnabledKey] ?: false)
             put("judgemental_mode", prefs[judgementalModeKey] ?: false)
@@ -378,6 +402,11 @@ class SettingsRepository(private val context: Context) {
             val localUpdated = prefs[settingsUpdatedAtKey] ?: 0L
             if (force || updatedAtEpochMs >= localUpdated) {
                 if (obj.has("dynamic_color")) prefs[dynamicColorKey] = obj.optBoolean("dynamic_color")
+                if (obj.has("weight_unit")) {
+                    WeightUnit.fromStored(obj.optString("weight_unit"))?.let {
+                        prefs[weightUnitKey] = it.storageKey
+                    }
+                }
                 if (obj.has("keto_mode")) prefs[ketoModeKey] = obj.optBoolean("keto_mode")
                 if (obj.has("last_log_timer_enabled")) prefs[lastLogTimerEnabledKey] = obj.optBoolean("last_log_timer_enabled")
                 if (obj.has("judgemental_mode")) prefs[judgementalModeKey] = obj.optBoolean("judgemental_mode")
@@ -441,6 +470,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setDynamicColor(enabled: Boolean) {
         editSyncable { prefs -> prefs[dynamicColorKey] = enabled }
+    }
+
+    suspend fun setWeightUnit(unit: WeightUnit) {
+        editSyncable { prefs -> prefs[weightUnitKey] = unit.storageKey }
     }
 
     /** Set once Health Connect is first linked; cleared when the user leaves the goal setup sheet. */

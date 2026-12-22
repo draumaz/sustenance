@@ -14,6 +14,7 @@ import xyz.draumaz.sustenance.data.MetricDetail
 import xyz.draumaz.sustenance.data.MetricSummary
 import xyz.draumaz.sustenance.data.SettingsRepository
 import xyz.draumaz.sustenance.data.VerificationStatus
+import xyz.draumaz.sustenance.data.WeightUnit
 import xyz.draumaz.sustenance.notifications.FastingNotificationScheduler
 import xyz.draumaz.sustenance.util.AiProviders
 import xyz.draumaz.sustenance.util.GeminiManager
@@ -72,7 +73,7 @@ class DashboardViewModel(
 
     init {
         viewModelScope.launch {
-            combine(goalsRepo.goals, settingsRepo.ketoMode) { goals, isKeto ->
+            combine(goalsRepo.goals, settingsRepo.ketoMode, settingsRepo.weightUnit) { goals, isKeto, _ ->
                 goals to isKeto
             }.collect { (goals, isKeto) ->
                 if (_summariesMap.value[0]?.all { it.value == "-" } == true) {
@@ -136,10 +137,11 @@ class DashboardViewModel(
     private suspend fun fetchForOffset(offset: Int) = coroutineScope {
         val goals = goalsRepo.goals.first()
         val isKeto = settingsRepo.ketoMode.first()
+        val weightUnit = settingsRepo.weightUnit.first()
         
         val foodGoal = manager.foodGoalForBalance(goals[Metric.CALORIC_BALANCE] ?: 0f, offset)
         val finalGoals = if (foodGoal != null) goals + (Metric.FOOD to foodGoal) else goals
-        val dataDeferred = async { manager.readDashboard(finalGoals, isKeto, offset) }
+        val dataDeferred = async { manager.readDashboard(finalGoals, isKeto, offset, weightUnit) }
         val threshold = settingsRepo.fastBreakingCalories.first().toDouble()
         if (offset == 0) {
             val lastLogDeferred = async { manager.readLastFoodLogTime(threshold) }
@@ -203,7 +205,7 @@ class DetailViewModel(
 
     init {
         viewModelScope.launch {
-            combine(goalsRepo.goals, settingsRepo.ketoMode) { _, _ -> }.collect {
+            combine(goalsRepo.goals, settingsRepo.ketoMode, settingsRepo.weightUnit) { _, _, _ -> }.collect {
                 refresh(showIndicator = false)
             }
         }
@@ -233,7 +235,8 @@ class DetailViewModel(
                 }
 
                 val netCarbs = settingsRepo.ketoMode.first()
-                _detail.value = manager.readDetail(metric, finalGoal, caloricBalanceGoal != 0f, dateOffset, netCarbs)
+                val weightUnit = settingsRepo.weightUnit.first()
+                _detail.value = manager.readDetail(metric, finalGoal, caloricBalanceGoal != 0f, dateOffset, netCarbs, weightUnit)
                 if (showIndicator) delay(500)
             } finally {
                 _refreshing.value = false
@@ -277,6 +280,7 @@ class SettingsViewModel(
     // flip to the stored value, replaying every toggle's reveal animation on the way back in.
     // Started eagerly, so the reveals play once when the screen opens and DataStore first answers.
     val dynamicColor = repository.dynamicColor.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val weightUnit = repository.weightUnit.stateIn(viewModelScope, SharingStarted.Eagerly, WeightUnit.defaultForRegion())
     val ketoMode = repository.ketoMode.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val lastLogTimerEnabled = repository.lastLogTimerEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val judgementalMode = repository.judgementalMode.stateIn(viewModelScope, SharingStarted.Eagerly, false)
@@ -339,6 +343,10 @@ class SettingsViewModel(
 
     fun setDynamicColor(enabled: Boolean) {
         viewModelScope.launch { repository.setDynamicColor(enabled) }
+    }
+
+    fun setWeightUnit(unit: WeightUnit) {
+        viewModelScope.launch { repository.setWeightUnit(unit) }
     }
 
     fun setKetoMode(enabled: Boolean) {
