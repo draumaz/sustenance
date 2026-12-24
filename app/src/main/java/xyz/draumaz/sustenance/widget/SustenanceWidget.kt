@@ -3,9 +3,9 @@ package xyz.draumaz.sustenance.widget
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
@@ -90,6 +90,35 @@ class SustenanceWidget : GlanceAppWidget() {
     }
 }
 
+private fun metricEmoji(metric: Metric): String = when (metric) {
+    Metric.TOTAL_CALORIES -> "⚡"
+    Metric.FOOD -> "🍴"
+    Metric.PROTEIN -> "💪"
+    Metric.CARBS -> "🍞"
+    Metric.FAT -> "🥑"
+    Metric.FIBER -> "🥦"
+    else -> ""
+}
+
+private fun metricTitle(context: Context, tile: MetricSummary): String =
+    tile.titleOverride
+        ?: context.getString(tile.metric.titleResFor(context.resources.configuration.locales))
+
+/** Gutter inside a compact tile, tightened when the tile itself is tiny. */
+private fun compactTileHorizontalPadding(tileWidth: Dp, tileHeight: Dp): Dp = when {
+    tileHeight < 35.dp && tileWidth < 36.dp -> 2.dp
+    tileHeight < 35.dp -> 4.dp
+    tileWidth < 48.dp -> 4.dp
+    else -> 8.dp
+}
+
+private fun compactTileVerticalPadding(tileHeight: Dp): Dp = when {
+    tileHeight < 14.dp -> 0.dp
+    tileHeight < 22.dp -> 1.dp
+    tileHeight < 35.dp -> 2.dp
+    else -> 6.dp
+}
+
 /** Internal so tests can render it at a given size without Health Connect. */
 @Composable
 internal fun WidgetContent(tiles: List<MetricSummary>) {
@@ -100,8 +129,19 @@ internal fun WidgetContent(tiles: List<MetricSummary>) {
     // of a small row floating in a big block of color.
     val large = (size.height - 8.dp * 2 - 6.dp * 2) / 3 >= 60.dp &&
         (size.width - 8.dp * 2 - 6.dp) / 2 >= 130.dp
-    val padding = if (large) 10.dp else 8.dp
-    val spacing = if (large) 8.dp else 6.dp
+    // At the smallest supported placements the fixed outer padding/spacers leave no room for a
+    // line of text; tighten them before fitting the type.
+    val tight = !large && (size.height < 70.dp || size.width < 100.dp)
+    val padding = when {
+        large -> 10.dp
+        tight -> 2.dp
+        else -> 8.dp
+    }
+    val spacing = when {
+        large -> 8.dp
+        tight -> 2.dp
+        else -> 6.dp
+    }
     val tileWidth = (size.width - padding * 2 - spacing) / 2
 
     // Always show all 6 available metrics, using a horizontal row layout per tile to fit any height.
@@ -114,12 +154,62 @@ internal fun WidgetContent(tiles: List<MetricSummary>) {
         tile.value.substringBefore(unit).trim().length
     } ?: 0
 
-    val uniformFontSize = when {
-        large -> if (maxDisplayLen >= 6) 18.sp else 22.sp
-        effectiveTileWidth < 75.dp || effectiveTileHeight < 30.dp || maxDisplayLen >= 5 -> 11.sp
-        effectiveTileWidth < 90.dp || effectiveTileHeight < 40.dp || maxDisplayLen >= 4 -> 12.sp
-        else -> 15.sp
+    val preferredValueSp = when {
+        large -> if (maxDisplayLen >= 6) 18f else 22f
+        effectiveTileWidth < 75.dp || effectiveTileHeight < 30.dp || maxDisplayLen >= 5 -> 11f
+        effectiveTileWidth < 90.dp || effectiveTileHeight < 40.dp || maxDisplayLen >= 4 -> 12f
+        else -> 15f
     }
+    val preferredEmojiSp = if (large) 13f else if (effectiveTileHeight < 35.dp) 10f else 12f
+
+    // Measure every tile at the preferred sizes and take the worst-case scale, so all tiles keep
+    // the same typography while long values shrink to fit instead of ellipsizing.
+    var uniformScale = 1f
+    displayTiles.forEach { tile ->
+        val unit = context.getString(tile.metric.unitRes)
+        val displayValue = tile.value.substringBefore(unit).trim()
+        val emoji = metricEmoji(tile.metric)
+        val tileScale = if (large) {
+            val contentWidth = (effectiveTileWidth - 14.dp * 2).value
+            val contentHeight = (effectiveTileHeight - 10.dp * 2).value
+            fitScale(
+                context = context,
+                lines = listOf(
+                    TextFitLine(
+                        runs = listOf(
+                            TextFitRun(emoji, preferredEmojiSp, TextFitWeight.Normal, gapAfterDp = 6f, emoji = true),
+                            TextFitRun(metricTitle(context, tile), 12f, TextFitWeight.Medium),
+                        ),
+                        gapAfterDp = 2f,
+                    ),
+                    TextFitLine(runs = listOf(TextFitRun(displayValue, preferredValueSp, TextFitWeight.Bold))),
+                ),
+                availableWidthDp = contentWidth,
+                availableHeightDp = contentHeight,
+            )
+        } else {
+            val horizontalPadding = compactTileHorizontalPadding(effectiveTileWidth, effectiveTileHeight)
+            val verticalPadding = compactTileVerticalPadding(effectiveTileHeight)
+            fitScale(
+                context = context,
+                lines = listOf(
+                    TextFitLine(
+                        runs = listOf(
+                            TextFitRun(emoji, preferredEmojiSp, TextFitWeight.Normal, gapAfterDp = 4f, emoji = true),
+                            TextFitRun(displayValue, preferredValueSp, TextFitWeight.Bold),
+                        ),
+                    ),
+                ),
+                availableWidthDp = (effectiveTileWidth - horizontalPadding * 2).value,
+                availableHeightDp = (effectiveTileHeight - verticalPadding * 2).value,
+            )
+        }
+        uniformScale = minOf(uniformScale, tileScale)
+    }
+
+    val valueFontSize = fittedSp(preferredValueSp, uniformScale)
+    val titleFontSize = fittedSp(12f, uniformScale)
+    val emojiFontSize = fittedSp(preferredEmojiSp, uniformScale)
 
     Column(
         modifier = GlanceModifier
@@ -132,7 +222,16 @@ internal fun WidgetContent(tiles: List<MetricSummary>) {
         rows.forEachIndexed { i, rowTiles ->
             Row(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
                 rowTiles.forEachIndexed { j, tile ->
-                    Tile(tile, GlanceModifier.defaultWeight().fillMaxHeight(), tileWidth, uniformFontSize, effectiveTileHeight, large)
+                    Tile(
+                        tile = tile,
+                        modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
+                        tileWidth = tileWidth,
+                        tileHeight = effectiveTileHeight,
+                        valueFontSize = valueFontSize,
+                        titleFontSize = titleFontSize,
+                        emojiFontSize = emojiFontSize,
+                        large = large,
+                    )
                     if (j == 0 && rowTiles.size > 1) Spacer(GlanceModifier.width(spacing))
                 }
                 if (rowTiles.size == 1) Spacer(GlanceModifier.defaultWeight())
@@ -147,23 +246,16 @@ private fun Tile(
     tile: MetricSummary,
     modifier: GlanceModifier,
     tileWidth: Dp,
-    fontSize: androidx.compose.ui.unit.TextUnit,
     tileHeight: Dp,
+    valueFontSize: TextUnit,
+    titleFontSize: TextUnit,
+    emojiFontSize: TextUnit,
     large: Boolean,
 ) {
     val context = LocalContext.current
     val unit = context.getString(tile.metric.unitRes)
     val displayValue = tile.value.substringBefore(unit).trim()
-
-    val emoji = when (tile.metric) {
-        Metric.TOTAL_CALORIES -> "⚡"
-        Metric.FOOD -> "🍴"
-        Metric.PROTEIN -> "💪"
-        Metric.CARBS -> "🍞"
-        Metric.FAT -> "🥑"
-        Metric.FIBER -> "🥦"
-        else -> ""
-    }
+    val emoji = metricEmoji(tile.metric)
 
     val today = tile.spark.lastOrNull() ?: 0f
     val summaryGoal = tile.goal ?: 0f
@@ -180,9 +272,8 @@ private fun Tile(
         tile.metric.accent
     }
 
-    val isVeryShort = tileHeight < 35.dp
-    val horizontalPadding = if (isVeryShort) 4.dp else 8.dp
-    val verticalPadding = if (isVeryShort) 2.dp else 6.dp
+    val horizontalPadding = if (large) 14.dp else compactTileHorizontalPadding(effectiveTileWidth, tileHeight)
+    val verticalPadding = if (large) 10.dp else compactTileVerticalPadding(tileHeight)
 
     Box(
         modifier = modifier
@@ -206,18 +297,18 @@ private fun Tile(
         }
         if (large) {
             Column(
-                modifier = GlanceModifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
+                modifier = GlanceModifier.fillMaxSize().padding(horizontal = horizontalPadding, vertical = verticalPadding),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(text = emoji, style = TextStyle(fontSize = 13.sp))
+                    Text(text = emoji, style = TextStyle(fontSize = emojiFontSize))
                     Spacer(GlanceModifier.width(6.dp))
                     Text(
-                        text = tile.titleOverride ?: context.getString(tile.metric.titleResFor(context.resources.configuration.locales)),
+                        text = metricTitle(context, tile),
                         maxLines = 1,
                         style = TextStyle(
                             color = GlanceTheme.colors.onSecondaryContainer,
-                            fontSize = 12.sp,
+                            fontSize = titleFontSize,
                             fontWeight = FontWeight.Medium,
                         ),
                     )
@@ -229,7 +320,7 @@ private fun Tile(
                     style = TextStyle(
                         color = GlanceTheme.colors.onSecondaryContainer,
                         fontWeight = FontWeight.Bold,
-                        fontSize = fontSize,
+                        fontSize = valueFontSize,
                     ),
                 )
             }
@@ -242,7 +333,7 @@ private fun Tile(
             ) {
                 Text(
                     text = emoji,
-                    style = TextStyle(fontSize = if (isVeryShort) 10.sp else 12.sp),
+                    style = TextStyle(fontSize = emojiFontSize),
                 )
                 Spacer(GlanceModifier.width(4.dp))
                 Text(
@@ -251,7 +342,7 @@ private fun Tile(
                     style = TextStyle(
                         color = GlanceTheme.colors.onSecondaryContainer,
                         fontWeight = FontWeight.Bold,
-                        fontSize = fontSize,
+                        fontSize = valueFontSize,
                     ),
                 )
             }

@@ -1,6 +1,7 @@
 package xyz.draumaz.sustenance.widget
 
 import android.app.Application
+import android.content.Context
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.testing.unit.runGlanceAppWidgetUnitTest
@@ -12,6 +13,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import xyz.draumaz.sustenance.data.Metric
 import xyz.draumaz.sustenance.data.MetricSummary
+import java.util.Locale
 
 /** Checks the dashboard widget switches to titled tiles only when tiles are big enough for them. */
 @RunWith(RobolectricTestRunner::class)
@@ -41,4 +43,42 @@ class SustenanceWidgetLayoutTest {
 
     @Test
     fun defaultTwoByOne_keepsCompactTiles() = render(180, 110, expectTitles = false)
+
+    private fun buildLongTiles(context: Context): Pair<List<MetricSummary>, List<String>> {
+        val displays = metrics.mapIndexed { i, _ ->
+            String.format(Locale.US, "%,d", 12_345 + i * 1111)
+        }
+        val tiles = metrics.mapIndexed { i, metric ->
+            MetricSummary(
+                metric = metric,
+                value = "${displays[i]} ${context.getString(metric.unitRes)}",
+                caption = null,
+                hasData = true,
+                granted = true,
+                spark = listOf(50f),
+                goal = 100f,
+            )
+        }
+        return tiles to displays
+    }
+
+    @Test
+    fun tinySizeWithLongValues_stillShowsEveryValue() = runGlanceAppWidgetUnitTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val (longTiles, displays) = buildLongTiles(context)
+        setAppWidgetSize(DpSize(110.dp, 40.dp))
+        setContext(context)
+        provideComposable { WidgetContent(longTiles) }
+        displays.forEach { onNode(hasText(it)).assertExists() }
+    }
+
+    @Test
+    fun lockScreenHubWithLongValues_stillShowsEveryValue() = runGlanceAppWidgetUnitTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val (longTiles, displays) = buildLongTiles(context)
+        setAppWidgetSize(DpSize(411.dp, 251.dp))
+        setContext(context)
+        provideComposable { WidgetContent(longTiles) }
+        displays.forEach { onNode(hasText(it)).assertExists() }
+    }
 }

@@ -17,9 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalContext
@@ -193,79 +191,178 @@ internal fun FastingContent(state: FastState) {
         }
 
         if (compact) {
+            val clockPreferredSp = if (size.height < 52.dp) 16f else 19f
+            val goal = if (size.width >= 180.dp) {
+                compactGoalText(context, state, full = size.width >= 240.dp)
+            } else {
+                null
+            }
+            val elapsedRun = elapsedFitRun(context, state, clockPreferredSp)
+            val compactLine = if (goal != null) {
+                listOf(elapsedRun.copy(gapAfterDp = 4f), TextFitRun(goal, 11f, TextFitWeight.Medium))
+            } else {
+                listOf(elapsedRun)
+            }
+            val scale = fitScale(
+                context = context,
+                lines = listOf(TextFitLine(compactLine)),
+                availableWidthDp = (size.width - 12.dp * 2).value,
+                availableHeightDp = size.height.value,
+            )
             Row(
                 modifier = GlanceModifier.fillMaxSize().padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Elapsed(state, fontSize = if (size.height < 52.dp) 16.sp else 19.sp)
-                // The clock at this size already takes most of a 2-cell-wide widget. The goal
-                // with its time needs about 3 cells; between, the time alone fits.
-                if (size.width >= 180.dp) {
+                Elapsed(state, clockPreferredSp, scale)
+                if (goal != null) {
                     Spacer(GlanceModifier.defaultWeight())
                     Text(
-                        text = compactGoalText(context, state, full = size.width >= 240.dp),
+                        text = goal,
                         maxLines = 1,
-                        style = TextStyle(color = textColor, fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                        style = TextStyle(color = textColor, fontSize = fittedSp(11f, scale), fontWeight = FontWeight.Medium),
                     )
                 }
             }
         } else if (large) {
+            val label = context.getString(R.string.time_since_last_ate)
+            val percent = if (state.lastLog != null) percentText(context, state) else null
+            // Sized so the widest reading ("1d 23h 59m") still fits on one line.
+            val clockPreferredSp = minOf(size.height.value * 0.22f, size.width.value * 0.13f).coerceIn(28f, 56f)
+            val footer = footerText(context, state, withGoalTime = false, withSince = true)
+            val headerRuns = if (percent != null) {
+                listOf(
+                    TextFitRun(label, 15f, TextFitWeight.Medium, gapAfterDp = 8f),
+                    TextFitRun(percent, 15f, TextFitWeight.Bold),
+                )
+            } else {
+                listOf(TextFitRun(label, 15f, TextFitWeight.Medium))
+            }
+            val scale = fitScale(
+                context = context,
+                lines = listOf(
+                    TextFitLine(headerRuns),
+                    TextFitLine(listOf(elapsedFitRun(context, state, clockPreferredSp))),
+                    TextFitLine(listOf(TextFitRun(footer, 14f, TextFitWeight.Normal))),
+                ),
+                availableWidthDp = (size.width - 22.dp * 2).value,
+                availableHeightDp = (size.height - 20.dp * 2).value,
+            )
             Column(modifier = GlanceModifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 20.dp)) {
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = context.getString(R.string.time_since_last_ate),
+                        text = label,
                         maxLines = 1,
-                        style = TextStyle(color = textColor, fontSize = 15.sp, fontWeight = FontWeight.Medium),
+                        style = TextStyle(color = textColor, fontSize = fittedSp(15f, scale), fontWeight = FontWeight.Medium),
                     )
                     Spacer(GlanceModifier.defaultWeight())
-                    if (state.lastLog != null) {
+                    if (percent != null) {
                         Text(
-                            text = percentText(context, state),
+                            text = percent,
                             maxLines = 1,
-                            style = TextStyle(color = textColor, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                            style = TextStyle(color = textColor, fontSize = fittedSp(15f, scale), fontWeight = FontWeight.Bold),
                         )
                     }
                 }
                 Spacer(GlanceModifier.defaultWeight())
-                // Sized so the widest reading ("1d 23h 59m") still fits on one line.
-                val clockSp = minOf(size.height.value * 0.22f, size.width.value * 0.13f).coerceIn(28f, 56f)
-                Elapsed(state, fontSize = clockSp.sp)
+                Elapsed(state, clockPreferredSp, scale)
                 Spacer(GlanceModifier.defaultWeight())
                 Text(
-                    text = footerText(context, state, withGoalTime = false, withSince = true),
+                    text = footer,
                     maxLines = 1,
                     modifier = GlanceModifier.fillMaxWidth(),
-                    style = TextStyle(color = textColor, fontSize = 14.sp),
+                    style = TextStyle(color = textColor, fontSize = fittedSp(14f, scale)),
                 )
             }
         } else {
+            val label = context.getString(R.string.time_since_last_ate)
+            val footer = footerText(context, state, withGoalTime = true, withSince = size.width >= 260.dp)
+            val clockPreferredSp = if (size.height >= 110.dp && size.width >= 160.dp) 32f else 24f
+            val scale = fitScale(
+                context = context,
+                lines = listOf(
+                    TextFitLine(listOf(TextFitRun(label, 12f, TextFitWeight.Medium)), gapAfterDp = 2f),
+                    TextFitLine(listOf(elapsedFitRun(context, state, clockPreferredSp)), gapAfterDp = 2f),
+                    TextFitLine(listOf(TextFitRun(footer, 11f, TextFitWeight.Normal))),
+                ),
+                availableWidthDp = (size.width - 14.dp * 2).value,
+                availableHeightDp = (size.height - 10.dp * 2).value,
+            )
             Column(
                 modifier = GlanceModifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = context.getString(R.string.time_since_last_ate),
+                    text = label,
                     maxLines = 1,
-                    style = TextStyle(color = textColor, fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                    style = TextStyle(color = textColor, fontSize = fittedSp(12f, scale), fontWeight = FontWeight.Medium),
                 )
                 Spacer(GlanceModifier.height(2.dp))
-                Elapsed(state, fontSize = if (size.height >= 110.dp && size.width >= 160.dp) 32.sp else 24.sp)
+                Elapsed(state, clockPreferredSp, scale)
                 Spacer(GlanceModifier.height(2.dp))
                 // At 11sp the goal time and the start time only fit on one line together from
                 // about this width; below it the goal time wins, being the one not shown elsewhere.
                 Text(
-                    text = footerText(context, state, withGoalTime = true, withSince = size.width >= 260.dp),
+                    text = footer,
                     maxLines = 1,
                     modifier = GlanceModifier.fillMaxWidth(),
-                    style = TextStyle(color = textColor, fontSize = 11.sp),
+                    style = TextStyle(color = textColor, fontSize = fittedSp(11f, scale)),
                 )
             }
         }
     }
 }
 
+/** The run to measure for [Elapsed]: its no-data label, or a worst-case clock reading. */
+private fun elapsedFitRun(context: Context, state: FastState, preferredSp: Float): TextFitRun {
+    val lastLog = state.lastLog
+    return if (lastLog == null) {
+        TextFitRun(
+            text = context.getString(R.string.widget_fasting_no_data),
+            preferredSp = 13f,
+            weight = TextFitWeight.Bold,
+        )
+    } else {
+        val clock = ElapsedClock.of(lastLog, state.now)
+        TextFitRun(
+            text = clockSampleText(context, clock.days),
+            preferredSp = preferredSp,
+            weight = TextFitWeight.Bold,
+        )
+    }
+}
+
+/**
+ * The widest text the TextClock can show for the current day count, so fitting doesn't depend on
+ * the current minute's digits. Quoted pattern characters are literals ("h"/"m" in "H'h' m'm'");
+ * unquoted time tokens get two digits.
+ */
+private fun clockSampleText(context: Context, days: Long): String {
+    val pattern = if (days > 0) {
+        context.getString(R.string.widget_fasting_clock_days, days)
+    } else {
+        context.getString(R.string.widget_fasting_clock)
+    }
+    val out = StringBuilder(pattern.length)
+    var quoted = false
+    for (ch in pattern) {
+        if (ch == '\'') {
+            quoted = !quoted
+            continue
+        }
+        if (quoted) {
+            out.append(ch)
+        } else {
+            when (ch) {
+                'H', 'h', 'K', 'k', 'm', 's' -> out.append("88")
+                else -> out.append(ch)
+            }
+        }
+    }
+    return out.toString()
+}
+
 @Composable
-private fun Elapsed(state: FastState, fontSize: TextUnit) {
+private fun Elapsed(state: FastState, preferredFontSp: Float, scale: Float) {
     val context = LocalContext.current
     if (state.lastLog == null) {
         Text(
@@ -273,12 +370,13 @@ private fun Elapsed(state: FastState, fontSize: TextUnit) {
             maxLines = 1,
             style = TextStyle(
                 color = context.dayNight(R.color.widget_fasting_text),
-                fontSize = 13.sp,
+                fontSize = fittedSp(13f, scale),
                 fontWeight = FontWeight.Bold,
             ),
         )
         return
     }
+    val fontSize = fittedSp(preferredFontSp, scale)
     val clock = ElapsedClock.of(state.lastLog, state.now)
     val pattern = if (clock.days > 0) context.getString(R.string.widget_fasting_clock_days, clock.days)
     else context.getString(R.string.widget_fasting_clock)
