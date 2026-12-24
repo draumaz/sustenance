@@ -1,15 +1,20 @@
 package xyz.draumaz.sustenance.widget
 
 import android.app.Application
+import android.view.LayoutInflater
+import android.widget.ProgressBar
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.testing.unit.runGlanceAppWidgetUnitTest
 import androidx.glance.testing.unit.hasText
 import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import xyz.draumaz.sustenance.R
 import java.time.Duration
 import java.time.Instant
 
@@ -109,4 +114,14 @@ class FastingWidgetLayoutTest {
             exists("Goal 16h", false)
             absent("%", true)
         }
+
+    @Test
+    fun goalReachedBubbleOverlay_isIndeterminateAnimatedProgressBar() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val view = LayoutInflater.from(context).inflate(R.layout.widget_fasting_full_bubbles, null)
+        assertTrue(view is ProgressBar)
+        val progressBar = view as ProgressBar
+        assertTrue(progressBar.isIndeterminate)
+        assertNotNull(progressBar.indeterminateDrawable)
+    }
 }

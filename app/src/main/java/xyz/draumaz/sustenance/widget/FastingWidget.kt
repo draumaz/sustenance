@@ -72,6 +72,15 @@ internal data class FastState(val lastLog: Instant?, val goalHours: Float, val n
     val goalReached: Boolean get() = lastLog != null && progress >= 1f
 }
 
+/** Which fill the fasting widget should draw for the current fast. */
+internal enum class FastingFill { None, Partial, Full }
+
+internal fun FastState.fillMode(): FastingFill = when {
+    lastLog == null || progress <= 0f -> FastingFill.None
+    goalReached -> FastingFill.Full
+    else -> FastingFill.Partial
+}
+
 /**
  * Home-screen fasting timer: the whole widget fills left to right as the current fast approaches
  * the fasting goal. The elapsed time is a launcher-ticked TextClock (see [ElapsedClock]), so it
@@ -159,35 +168,47 @@ internal fun FastingContent(state: FastState) {
                 ),
             ),
     ) {
-        val fillWidth = size.width * state.progress
-        if (state.lastLog != null && state.progress > 0f && state.progress < 1f) {
-            // A fast in progress: solid fill, then the constant bubbling liquid edge (see
-            // widget_fasting_bubbles). The resting meniscus sits a third of the way into the
-            // strip, so the solid box stops that far short of the progress point.
-            val edgeWidth = (size.height * BUBBLE_EDGE_ASPECT).coerceIn(10.dp, 48.dp)
-            Row(GlanceModifier.fillMaxHeight()) {
-                val boxWidth = fillWidth - edgeWidth * BUBBLE_EDGE_FILL_FRACTION
-                if (boxWidth > 0.dp) {
-                    Box(
-                        GlanceModifier
-                            .width(boxWidth)
-                            .fillMaxHeight()
-                            .background(context.dayNight(R.color.widget_fasting_fill)),
-                    ) {}
+        when (state.fillMode()) {
+            FastingFill.Partial -> {
+                val fillWidth = size.width * state.progress
+                // A fast in progress: solid fill, then the constant bubbling liquid edge (see
+                // widget_fasting_bubbles). The resting meniscus sits a third of the way into the
+                // strip, so the solid box stops that far short of the progress point.
+                val edgeWidth = (size.height * BUBBLE_EDGE_ASPECT).coerceIn(10.dp, 48.dp)
+                Row(GlanceModifier.fillMaxHeight()) {
+                    val boxWidth = fillWidth - edgeWidth * BUBBLE_EDGE_FILL_FRACTION
+                    if (boxWidth > 0.dp) {
+                        Box(
+                            GlanceModifier
+                                .width(boxWidth)
+                                .fillMaxHeight()
+                                .background(context.dayNight(R.color.widget_fasting_fill)),
+                        ) {}
+                    }
+                    AndroidRemoteViews(
+                        RemoteViews(context.packageName, R.layout.widget_fasting_bubble_edge),
+                        GlanceModifier.width(edgeWidth).fillMaxHeight(),
+                    )
                 }
+            }
+            FastingFill.Full -> {
+                // Goal reached: use the actual laid-out width, not LocalSize.width * progress.
+                // On some hosts (e.g. the Surface Duo launcher), SizeMode.Exact falls back to
+                // estimated orientation sizes, so LocalSize can be much narrower than the widget
+                // the launcher actually draws; sizing from it stops the fill short of the edge.
+                Box(
+                    GlanceModifier
+                        .fillMaxWidth()
+                        .fillMaxHeight()
+                        .background(context.dayNight(R.color.widget_fasting_fill)),
+                ) {}
+                // Bubbles drift bottom-to-top across the full fill behind the text.
                 AndroidRemoteViews(
-                    RemoteViews(context.packageName, R.layout.widget_fasting_bubble_edge),
-                    GlanceModifier.width(edgeWidth).fillMaxHeight(),
+                    RemoteViews(context.packageName, R.layout.widget_fasting_full_bubbles),
+                    GlanceModifier.fillMaxSize(),
                 )
             }
-        } else if (fillWidth > 0.dp) {
-            // Goal reached: a full, still fill.
-            Box(
-                GlanceModifier
-                    .width(fillWidth)
-                    .fillMaxHeight()
-                    .background(context.dayNight(R.color.widget_fasting_fill)),
-            ) {}
+            FastingFill.None -> Unit
         }
 
         if (compact) {
