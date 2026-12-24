@@ -228,14 +228,14 @@ class DetailViewModel(
                 val goals = goalsRepo.goals.first()
                 val caloricBalanceGoal = goals[Metric.CALORIC_BALANCE] ?: 0f
 
-                val finalGoal = if (metric == Metric.FOOD) {
-                    manager.foodGoalForBalance(caloricBalanceGoal, dateOffset) ?: goals[metric]
-                } else {
-                    goals[metric]
-                }
-
                 val netCarbs = settingsRepo.ketoMode.first()
                 val weightUnit = settingsRepo.weightUnit.first()
+                val finalGoal = when (metric) {
+                    Metric.FOOD -> manager.foodGoalForBalance(caloricBalanceGoal, dateOffset) ?: goals[metric]
+                    Metric.WEIGHT -> goals[metric]?.let { weightUnit.fromKg(it) }
+                    else -> goals[metric]
+                }
+
                 _detail.value = manager.readDetail(metric, finalGoal, caloricBalanceGoal != 0f, dateOffset, netCarbs, weightUnit)
                 if (showIndicator) delay(500)
             } finally {
@@ -246,7 +246,12 @@ class DetailViewModel(
 
     fun setGoal(value: Float) {
         viewModelScope.launch {
-            goalsRepo.setGoal(metric, value)
+            val stored = if (metric == Metric.WEIGHT && value > 0f) {
+                settingsRepo.weightUnit.first().toKg(value)
+            } else {
+                value
+            }
+            goalsRepo.setGoal(metric, stored)
         }
     }
 

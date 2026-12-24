@@ -27,7 +27,14 @@ enum class WeightUnit(val storageKey: String, val unitRes: Int) {
     LB("lb", R.string.unit_lb),
     KG("kg", R.string.unit_kg);
 
+    /** Converts a canonical kilogram value into this display unit. */
+    fun fromKg(kg: Float): Float = if (this == LB) (kg / KG_PER_LB).toFloat() else kg
+
+    /** Converts a value in this display unit into canonical kilograms for storage/sync. */
+    fun toKg(value: Float): Float = if (this == LB) (value * KG_PER_LB).toFloat() else value
+
     companion object {
+        private const val KG_PER_LB = 0.45359237
         private val IMPERIAL_REGIONS = setOf("US", "LR", "MM")
 
         fun defaultForRegion(locale: Locale = Locale.getDefault()): WeightUnit =

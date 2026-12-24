@@ -298,8 +298,10 @@
     <string name="goal_setup_energy">Energy</string>
     <string name="goal_setup_macros">Macronutrients</string>
     <string name="goal_setup_micros">Micronutrients</string>
+    <string name="goal_setup_body">Body</string>
     <string name="goal_setup_daily_goal">Daily goal</string>
     <string name="goal_setup_daily_limit">Daily limit</string>
+    <string name="goal_setup_target_weight">Target weight · optional</string>
     <string name="goal_setup_save">Save goals</string>
     <string name="goal_setup_skip">Not now</string>
     <string name="goal_setup_total_carbs">Daily limit · total carbs</string>
@@ -312,8 +314,9 @@
     <string name="goal_blurb_sugar">Sugar brings calories without other nutrients, and too much raises the risk of weight gain, type 2 diabetes, heart disease, and tooth decay. The AHA advises at most 25 g of added sugar a day.</string>
     <string name="goal_blurb_fiber">Keeps digestion regular, steadies blood sugar, lowers cholesterol, and helps you feel full. Most people eat only about half of what they need.</string>
     <string name="goal_blurb_sodium">Helps nerves and muscles work, but most diets have far too much. Excess sodium raises blood pressure, a leading cause of heart attack and stroke. The AHA\'s ideal limit is 1,500 mg.</string>
+    <string name="goal_blurb_weight">Your target body weight. Leave blank if you only want to track trends without a target.</string>
     <string name="daily_goals">Daily goals</string>
-    <string name="daily_goals_summary">Targets for energy, macros, and micros</string>
+    <string name="daily_goals_summary">Targets for energy, macros, micros, and weight</string>
     <string name="goal_setup_reminder">You\'re using the default targets</string>
     <string name="unavailable_title">Health Connect needed</string>
     <string name="unavailable_subtitle">Sustenance reads and logs your nutrition through Health Connect. Install it to continue.</string>

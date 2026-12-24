@@ -187,14 +187,23 @@ fun DetailScreen(
     }
 
     if (showGoalDialog) {
-        val currentGoal = detail?.goal ?: 0f
-        var text by remember { mutableStateOf(currentGoal.toString().removeSuffix(".0")) }
+        val currentGoal = detail?.goal
+        val initialText = when {
+            currentGoal == null -> ""
+            metric == Metric.WEIGHT -> {
+                val rounded = kotlin.math.round(currentGoal * 10f) / 10f
+                if (rounded % 1f == 0f) rounded.toInt().toString() else rounded.toString()
+            }
+            else -> currentGoal.toString().removeSuffix(".0")
+        }
+        var text by remember(currentGoal) { mutableStateOf(initialText) }
+        val unitText = stringResource(detail?.unitRes ?: metric.unitRes)
         val titleText = if (metric == Metric.CALORIC_BALANCE) stringResource(R.string.edit_caloric_balance_offset) else stringResource(R.string.edit_metric_goal, metric.title(netCarbs))
         AlertDialog(
             onDismissRequest = { showGoalDialog = false },
             title = { Text(titleText) },
             text = {
-                val labelText = if (metric == Metric.CALORIC_BALANCE) stringResource(R.string.offset_label, stringResource(metric.unitRes)) else stringResource(R.string.target_label, stringResource(metric.unitRes))
+                val labelText = if (metric == Metric.CALORIC_BALANCE) stringResource(R.string.offset_label, unitText) else stringResource(R.string.target_label, unitText)
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
@@ -206,7 +215,11 @@ fun DetailScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    parseDecimal(text)?.let { vm.setGoal(it.toFloat()) }
+                    if (metric == Metric.WEIGHT && text.isBlank()) {
+                        vm.setGoal(0f)
+                    } else {
+                        parseDecimal(text)?.let { vm.setGoal(it.toFloat()) }
+                    }
                     showGoalDialog = false
                 }) {
                     Text(stringResource(R.string.save))
@@ -744,6 +757,7 @@ private fun HeaderCard(d: MetricDetail, onEditGoal: () -> Unit) {
     val overRed = Color(0xFFAB6161).harmonizedWithMonet()
     val warnRed = Color(0xFFEF5350).harmonizedWithMonet()
     val accent = when {
+        d.metric == Metric.WEIGHT -> baseAccent
         d.metric.moreIsBetter -> {
             if (isOver) baseAccent
             else lerp(warnRed, baseAccent, progress)
@@ -815,7 +829,7 @@ private fun HeaderCard(d: MetricDetail, onEditGoal: () -> Unit) {
                         if (d.isGoalEditable) {
                             val label = if (d.metric == Metric.CALORIC_BALANCE) stringResource(R.string.offset_short) else stringResource(R.string.goal_short)
                             Text(
-                                "$label: ${d.metric.formatValue(it)} ${stringResource(d.metric.unitRes)}",
+                                "$label: ${d.metric.formatValue(it)} ${stringResource(d.unitRes)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                 maxLines = 1
@@ -845,10 +859,11 @@ private fun ChartCard(d: MetricDetail, selectedIndex: Int?, onSelectedIndexChang
                 points = d.points, 
                 color = d.metric.harmonizedAccent(), 
                 modifier = Modifier.fillMaxSize(), 
-                unit = stringResource(d.metric.unitRes),
+                unit = stringResource(d.unitRes),
                 goal = d.goal,
                 selectedIndex = selectedIndex,
-                onSelectedIndexChange = onSelectedIndexChange
+                onSelectedIndexChange = onSelectedIndexChange,
+                formatValue = { d.metric.formatValue(it) },
             )
         }
     }

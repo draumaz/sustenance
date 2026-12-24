@@ -53,14 +53,17 @@ import xyz.draumaz.sustenance.ui.components.ReadableWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import xyz.draumaz.sustenance.data.Metric
+import xyz.draumaz.sustenance.data.WeightUnit
 import xyz.draumaz.sustenance.ui.theme.harmonizedAccent
 import xyz.draumaz.sustenance.data.parseDecimal
 import xyz.draumaz.sustenance.ui.theme.GoogleSansFlexRoundedFontFamily
 import xyz.draumaz.sustenance.ui.components.withBoldAmounts
+import kotlin.math.roundToInt
 
 private val energyMetrics = listOf(Metric.FOOD)
 private val macroMetrics = listOf(Metric.PROTEIN, Metric.CARBS, Metric.FAT)
 private val microMetrics = listOf(Metric.SATURATED_FAT, Metric.SUGAR, Metric.FIBER, Metric.SODIUM)
+private val bodyMetrics = listOf(Metric.WEIGHT)
 
 /** What each nutrient does for (or against) your health, shown under its row. */
 private val blurbs = mapOf(
@@ -72,6 +75,7 @@ private val blurbs = mapOf(
     Metric.SUGAR to R.string.goal_blurb_sugar,
     Metric.FIBER to R.string.goal_blurb_fiber,
     Metric.SODIUM to R.string.goal_blurb_sodium,
+    Metric.WEIGHT to R.string.goal_blurb_weight,
 )
 
 /**
@@ -87,15 +91,23 @@ fun GoalSetupScreen(
     onSkip: () -> Unit,
     editing: Boolean = false,
     netCarbMode: Boolean = false,
+    weightUnit: WeightUnit = WeightUnit.defaultForRegion(),
 ) {
-    val metrics = energyMetrics + macroMetrics + microMetrics
-    val text = remember {
+    val requiredMetrics = energyMetrics + macroMetrics + microMetrics
+    val text = remember(weightUnit) {
         mutableStateMapOf<Metric, String>().apply {
-            metrics.forEach { m -> initial[m]?.let { put(m, it.toInputText()) } }
+            requiredMetrics.forEach { m -> initial[m]?.let { put(m, it.toInputText()) } }
+            initial[Metric.WEIGHT]?.takeIf { it > 0f }?.let { kg ->
+                val display = (weightUnit.fromKg(kg) * 10f).roundToInt() / 10f
+                put(Metric.WEIGHT, display.toInputText())
+            }
         }
     }
-    val parsed = metrics.associateWith { text[it]?.let(::parseDecimal)?.toFloat() }
-    val allValid = parsed.values.all { it != null }
+    val parsedRequired = requiredMetrics.associateWith { text[it]?.let(::parseDecimal)?.toFloat() }
+    val weightText = text[Metric.WEIGHT].orEmpty()
+    val parsedWeight = if (weightText.isBlank()) null else parseDecimal(weightText)?.toFloat()?.takeIf { it > 0f }
+    val weightValid = weightText.isBlank() || parsedWeight != null
+    val allValid = parsedRequired.values.all { it != null } && weightValid
 
     // Insets are padded inside the scroll so the list runs under the transparent system bars.
     // The status bar gets an opaque strip on top, though: this screen has no app bar to back it,
@@ -140,13 +152,18 @@ fun GoalSetupScreen(
                 textAlign = TextAlign.Center,
             )
 
-            GoalSection(R.string.goal_setup_energy, energyMetrics, text, netCarbMode)
-            GoalSection(R.string.goal_setup_macros, macroMetrics, text, netCarbMode)
-            GoalSection(R.string.goal_setup_micros, microMetrics, text, netCarbMode, isLast = true)
+            GoalSection(R.string.goal_setup_energy, energyMetrics, text, netCarbMode, weightUnit)
+            GoalSection(R.string.goal_setup_macros, macroMetrics, text, netCarbMode, weightUnit)
+            GoalSection(R.string.goal_setup_micros, microMetrics, text, netCarbMode, weightUnit)
+            GoalSection(R.string.goal_setup_body, bodyMetrics, text, netCarbMode, weightUnit, isLast = true)
 
             Spacer(Modifier.height(28.dp))
             Button(
-                onClick = { onSave(parsed.mapValues { it.value!! }) },
+                onClick = {
+                    val toSave = parsedRequired.mapValues { it.value!! }.toMutableMap()
+                    toSave[Metric.WEIGHT] = parsedWeight?.let { weightUnit.toKg(it) } ?: 0f
+                    onSave(toSave)
+                },
                 enabled = allValid,
                 modifier = Modifier.fillMaxWidth().height(56.dp),
                 shape = CircleShape,
@@ -174,6 +191,7 @@ private fun GoalSection(
     metrics: List<Metric>,
     text: MutableMap<Metric, String>,
     netCarbMode: Boolean,
+    weightUnit: WeightUnit,
     isLast: Boolean = false,
 ) {
     val focusManager = LocalFocusManager.current
@@ -219,6 +237,7 @@ private fun GoalSection(
                             Text(
                                 stringResource(
                                     when {
+                                        metric == Metric.WEIGHT -> R.string.goal_setup_target_weight
                                         metric == Metric.CARBS -> R.string.goal_setup_total_carbs
                                         metric.moreIsBetter -> R.string.goal_setup_daily_goal
                                         else -> R.string.goal_setup_daily_limit
@@ -230,14 +249,20 @@ private fun GoalSection(
                         }
                         Spacer(Modifier.width(12.dp))
                         val value = text[metric].orEmpty()
+                        val isError = if (metric == Metric.WEIGHT) {
+                            value.isNotBlank() && (parseDecimal(value)?.let { it > 0.0 } != true)
+                        } else {
+                            parseDecimal(value) == null
+                        }
+                        val unitRes = if (metric == Metric.WEIGHT) weightUnit.unitRes else metric.unitRes
                         OutlinedTextField(
                             value = value,
                             onValueChange = { text[metric] = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
                             singleLine = true,
-                            isError = parseDecimal(value) == null,
+                            isError = isError,
                             shape = MaterialTheme.shapes.large,
                             textStyle = MaterialTheme.typography.titleMedium.copy(textAlign = TextAlign.End),
-                            suffix = { Text(stringResource(metric.unitRes)) },
+                            suffix = { Text(stringResource(unitRes)) },
                             keyboardOptions = KeyboardOptions(
                                 keyboardType = KeyboardType.Decimal,
                                 imeAction = if (lastField) ImeAction.Done else ImeAction.Next,

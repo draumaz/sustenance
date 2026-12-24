@@ -266,7 +266,7 @@ class HealthConnectManager(internal val context: Context) {
         val deferredSummaries = Metric.entries.map { metric ->
             async {
                 val has = granted.isEmpty() || granted.contains(permissionFor(metric))
-                val goal = goals[metric]
+                val goal = goals[metric]?.let { if (metric == Metric.WEIGHT) weightUnit.fromKg(it) else it }
                 if (!has) {
                     MetricSummary(metric, "-", null, hasData = false, granted = false, goal = goal)
                 } else {
@@ -407,9 +407,19 @@ class HealthConnectManager(internal val context: Context) {
                 val last = points.lastOrNull()
                     ?: return MetricSummary(metric, "-", context.getString(R.string.no_data), hasData = false, granted = true, goal = goal)
                 val spark = points.takeLast(7).map { it.value }
+                val valueStr = if (metric == Metric.WEIGHT && goal != null && goal > 0f) {
+                    val diff = abs(last.value - goal)
+                    if (diff < 0.05f) {
+                        "${metric.formatValue(last.value)} $unit (${context.getString(R.string.widget_fasting_goal_reached)})"
+                    } else {
+                        "${metric.formatValue(last.value)} $unit (${context.getString(R.string.to_goal, "${metric.formatValue(diff)} $unit")})"
+                    }
+                } else {
+                    "${metric.formatValue(last.value)} $unit"
+                }
                 MetricSummary(
                     metric = metric,
-                    value = "${metric.formatValue(last.value)} $unit",
+                    value = valueStr,
                     caption = context.getString(R.string.as_of, dayFmt.format(last.time.atZone(zone))),
                     hasData = true,
                     granted = true,
@@ -731,14 +741,16 @@ class HealthConnectManager(internal val context: Context) {
         netCarbs: Boolean = false,
         weightUnit: WeightUnit = WeightUnit.defaultForRegion(),
     ): MetricDetail {
-        val isGoalEditable = metric.kind == MetricKind.DAILY_TOTAL && !(metric == Metric.FOOD && isCaloricBalanceActive)
+        val isGoalEditable = (metric.kind == MetricKind.DAILY_TOTAL && !(metric == Metric.FOOD && isCaloricBalanceActive)) ||
+            metric == Metric.WEIGHT
+        val unitRes = if (metric == Metric.WEIGHT) weightUnit.unitRes else metric.unitRes
         return runCatchingCancellable {
             val days = if (metric.kind == MetricKind.DAILY_TOTAL) 7 else 90
             val points = series(metric, days, dateOffset, netCarbs, weightUnit)
-            val unit = unitFor(metric, weightUnit)
+            val unit = context.getString(unitRes)
 
             if (points.isEmpty()) {
-                return MetricDetail(metric, "-", context.getString(R.string.no_data_recorded), emptyList(), goal = goal, isGoalEditable = isGoalEditable)
+                return MetricDetail(metric, "-", context.getString(R.string.no_data_recorded), emptyList(), goal = goal, isGoalEditable = isGoalEditable, unitRes = unitRes)
             }
             val values = points.map { it.value }
             val headline: String
@@ -876,10 +888,10 @@ class HealthConnectManager(internal val context: Context) {
                 }
             } else emptyList()
 
-            MetricDetail(metric, headline, caption, points, stats, recent, todaySections, goal = goal, isGoalEditable = isGoalEditable)
+            MetricDetail(metric, headline, caption, points, stats, recent, todaySections, goal = goal, isGoalEditable = isGoalEditable, unitRes = unitRes)
         }.getOrElse {
             val msg = if (isGranted(metric)) context.getString(R.string.error_reading_data) else context.getString(R.string.permission_not_granted)
-            MetricDetail(metric, "-", msg, emptyList(), emptyList(), emptyList(), emptyList(), goal = goal, isGoalEditable = isGoalEditable)
+            MetricDetail(metric, "-", msg, emptyList(), emptyList(), emptyList(), emptyList(), goal = goal, isGoalEditable = isGoalEditable, unitRes = unitRes)
         }
     }
 

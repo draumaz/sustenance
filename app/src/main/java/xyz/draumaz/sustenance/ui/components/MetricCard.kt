@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import xyz.draumaz.sustenance.R
+import xyz.draumaz.sustenance.data.Metric
 import xyz.draumaz.sustenance.data.MetricSummary
 import xyz.draumaz.sustenance.ui.theme.harmonizedAccent
 import xyz.draumaz.sustenance.ui.theme.harmonizedWithMonet
@@ -74,12 +75,19 @@ fun MetricCard(
     val goal = summary.goal
     val locked = !summary.granted
 
-    val progress = if (goal != null && !locked) {
-        if (goal > 0f) (today / goal).coerceIn(0f, 1f) else 0f
+    val isWeight = summary.metric == Metric.WEIGHT
+    val showProgress = goal != null && !locked && (!isWeight || (goal > 0f && summary.hasData))
+    val progress = if (showProgress) {
+        when {
+            // Weight approaches its target from either direction (losing or gaining), filling to
+            // 100% as current weight reaches the goal without flipping red while above target.
+            isWeight && today > 0f && goal > 0f -> (minOf(today, goal) / maxOf(today, goal)).coerceIn(0f, 1f)
+            goal > 0f -> (today / goal).coerceIn(0f, 1f)
+            else -> 0f
+        }
     } else 0f
 
-    val showProgress = goal != null && !locked
-    val isOver = showProgress && today > goal
+    val isOver = showProgress && !isWeight && today > goal
 
     val targetProgress = if (showProgress && (progress > 0.01f || isOver)) {
         if (isOver) 1f else progress

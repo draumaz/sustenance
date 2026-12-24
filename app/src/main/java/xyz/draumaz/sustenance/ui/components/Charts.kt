@@ -72,6 +72,7 @@ fun LineChart(
     goal: Float? = null,
     selectedIndex: Int? = null,
     onSelectedIndexChange: (Int?) -> Unit = {},
+    formatValue: (Float) -> String = { formatNumber(ceil(it)) },
 ) {
     if (points.size < 2) {
         Box(modifier, contentAlignment = Alignment.Center) {
@@ -121,8 +122,8 @@ fun LineChart(
             goal?.let { g ->
                 val gy = height - (((g - min) / range) * height * 0.8f) - (height * 0.1f)
                 Text(
-                    // Rounded like the header's "x/goal", so the two never disagree by one.
-                    text = formatNumber(g),
+                    // Formatted like the header's goal, so the two never disagree.
+                    text = formatValue(g),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.ExtraBold,
                     color = color.copy(alpha = 0.8f),
@@ -360,13 +361,14 @@ fun LineChart(
                                         .format(p.time)
                                 }
                                 Text(
-                                    text = "${p.label}, $dateText",
+                                    text = if (p.label == dateText) dateText else "${p.label}, $dateText",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontWeight = FontWeight.Bold
                                 )
+                                val formattedVal = formatValue(p.value)
                                 Text(
-                                    text = if (unit != null) "${formatNumber(ceil(p.value))} $unit" else formatNumber(ceil(p.value)),
+                                    text = if (unit != null) "$formattedVal $unit" else formattedVal,
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontWeight = FontWeight.Black,
                                         letterSpacing = (-0.5).sp

@@ -99,6 +99,7 @@ data class MetricDetail(
     val todaySections: List<Pair<String, List<RecordRow>>> = emptyList(), // Grouped today items
     val goal: Float? = null,
     val isGoalEditable: Boolean = true,
+    val unitRes: Int = metric.unitRes,
 )
 
 /** A row in the "recent records" list on a detail screen. */

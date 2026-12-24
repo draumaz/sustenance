@@ -114,6 +114,7 @@ import xyz.draumaz.sustenance.data.GoalsRepository
 import xyz.draumaz.sustenance.data.HealthConnectManager
 import xyz.draumaz.sustenance.data.Metric
 import xyz.draumaz.sustenance.data.SettingsRepository
+import xyz.draumaz.sustenance.data.WeightUnit
 import xyz.draumaz.sustenance.data.isStrictFastingWindowActive
 import xyz.draumaz.sustenance.data.parseTimeOfDay
 import xyz.draumaz.sustenance.ui.components.BINGE_CHECK_WINDOW
@@ -306,6 +307,7 @@ fun SustenanceRoot(
         goalSetupPending == true -> if (goalsToEdit == null) LoadingScreen() else GoalSetupScreen(
             initial = goalsToEdit,
             netCarbMode = settingsRepo.ketoMode.collectAsStateWithLifecycle(initialValue = false).value,
+            weightUnit = settingsRepo.weightUnit.collectAsStateWithLifecycle(initialValue = WeightUnit.defaultForRegion()).value,
             onSave = { values ->
                 scope.launch {
                     goalsRepo.setGoals(values)
@@ -402,6 +404,7 @@ private fun MainNav(
     val gramIncrementEnabled by settingsRepo.gramIncrementEnabled.collectAsStateWithLifecycle(initialValue = false)
     val gramIncrement by settingsRepo.gramIncrement.collectAsStateWithLifecycle(initialValue = null)
     val ketoMode by settingsRepo.ketoMode.collectAsStateWithLifecycle(initialValue = false)
+    val weightUnit by settingsRepo.weightUnit.collectAsStateWithLifecycle(initialValue = WeightUnit.defaultForRegion())
 
     // Strict fasting: while the clock sits inside the configured window, every logging path
     // below is blocked (see blockedByStrictFasting) and the Log button hides as if photo
@@ -966,6 +969,7 @@ private fun MainNav(
                                 initial = initial,
                                 editing = true,
                                 netCarbMode = ketoMode,
+                                weightUnit = weightUnit,
                                 onSave = { values ->
                                     scope.launch {
                                         goalsRepo.setGoals(values)

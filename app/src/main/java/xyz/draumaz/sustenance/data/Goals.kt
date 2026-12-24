@@ -43,23 +43,30 @@ class GoalsRepository(private val context: Context) {
     @Volatile
     var onLocalGoalsChanged: (() -> Unit)? = null
 
-    val goals: Flow<Map<Metric, Float>> = context.goalsDataStore.data.map { prefs ->
-        GoalCatalog.metrics.associateWith { metric ->
-            prefs[key(metric)] ?: GoalCatalog.defaults.getValue(metric)
+    private fun readGoalsMap(prefs: androidx.datastore.preferences.core.Preferences): Map<Metric, Float> {
+        val map = LinkedHashMap<Metric, Float>()
+        GoalCatalog.metrics.forEach { metric ->
+            map[metric] = prefs[key(metric)] ?: GoalCatalog.defaults.getValue(metric)
         }
+        // Weight is an optional target stored canonically in kg; omit when unset or cleared.
+        prefs[key(Metric.WEIGHT)]?.takeIf { it > 0f }?.let { map[Metric.WEIGHT] = it }
+        return map
     }
+
+    val goals: Flow<Map<Metric, Float>> = context.goalsDataStore.data.map(::readGoalsMap)
 
     suspend fun goalsSnapshot(): Pair<Map<Metric, Float>, Long> {
         val prefs = context.goalsDataStore.data.first()
-        val map = GoalCatalog.metrics.associateWith { metric ->
-            prefs[key(metric)] ?: GoalCatalog.defaults.getValue(metric)
-        }
-        return map to (prefs[updatedAtKey] ?: 0L)
+        return readGoalsMap(prefs) to (prefs[updatedAtKey] ?: 0L)
     }
 
     suspend fun setGoal(metric: Metric, value: Float) {
         context.goalsDataStore.edit { prefs ->
-            prefs[key(metric)] = value
+            if (metric == Metric.WEIGHT && value <= 0f) {
+                prefs.remove(key(metric))
+            } else {
+                prefs[key(metric)] = value
+            }
             prefs[updatedAtKey] = System.currentTimeMillis()
         }
         onLocalGoalsChanged?.invoke()
@@ -67,7 +74,13 @@ class GoalsRepository(private val context: Context) {
 
     suspend fun setGoals(values: Map<Metric, Float>) {
         context.goalsDataStore.edit { prefs ->
-            values.forEach { (metric, value) -> prefs[key(metric)] = value }
+            values.forEach { (metric, value) ->
+                if (metric == Metric.WEIGHT && value <= 0f) {
+                    prefs.remove(key(metric))
+                } else {
+                    prefs[key(metric)] = value
+                }
+            }
             prefs[updatedAtKey] = System.currentTimeMillis()
         }
         onLocalGoalsChanged?.invoke()
@@ -92,7 +105,13 @@ class GoalsRepository(private val context: Context) {
         context.goalsDataStore.edit { prefs ->
             val localUpdated = prefs[updatedAtKey] ?: 0L
             if (force || updatedAtEpochMs >= localUpdated) {
-                values.forEach { (metric, value) -> prefs[key(metric)] = value }
+                values.forEach { (metric, value) ->
+                    if (metric == Metric.WEIGHT && value <= 0f) {
+                        prefs.remove(key(metric))
+                    } else {
+                        prefs[key(metric)] = value
+                    }
+                }
                 prefs[updatedAtKey] = updatedAtEpochMs
                 applied = true
             }

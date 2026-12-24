@@ -302,8 +302,10 @@
     <string name="goal_setup_energy">Энергия</string>
     <string name="goal_setup_macros">Макронутриенты</string>
     <string name="goal_setup_micros">Микронутриенты</string>
+    <string name="goal_setup_body">Тело</string>
     <string name="goal_setup_daily_goal">Дневная цель</string>
     <string name="goal_setup_daily_limit">Дневной лимит</string>
+    <string name="goal_setup_target_weight">Целевой вес · необязательно</string>
     <string name="goal_setup_save">Сохранить цели</string>
     <string name="goal_setup_skip">Не сейчас</string>
     <string name="goal_setup_total_carbs">Дневной лимит · все углеводы</string>
@@ -316,8 +318,9 @@
     <string name="goal_blurb_sugar">Сахар даёт калории без других питательных веществ, а его избыток повышает риск набора веса, диабета 2 типа, болезней сердца и кариеса. AHA советует не больше 25 г добавленного сахара в день.</string>
     <string name="goal_blurb_fiber">Поддерживает пищеварение, стабилизирует сахар в крови, снижает холестерин и помогает чувствовать сытость. Большинство людей получает лишь около половины нормы.</string>
     <string name="goal_blurb_sodium">Нужен нервам и мышцам, но в большинстве рационов его слишком много. Избыток натрия повышает давление — одну из главных причин инфарктов и инсультов. Идеальный лимит по AHA — 1500 мг.</string>
+    <string name="goal_blurb_weight">Ваш целевой вес тела. Оставьте поле пустым, если хотите просто отслеживать динамику без цели.</string>
     <string name="daily_goals">Дневные цели</string>
-    <string name="daily_goals_summary">Цели по энергии, макро- и микроэлементам</string>
+    <string name="daily_goals_summary">Цели по энергии, макро-, микроэлементам и весу</string>
     <string name="goal_setup_reminder">Сейчас используются цели по умолчанию</string>
     <string name="unavailable_title">Требуется Health Connect</string>
     <string name="unavailable_subtitle">Sustenance читает и записывает данные о питании через Health Connect. Установите его, чтобы продолжить.</string>
