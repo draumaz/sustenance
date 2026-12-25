@@ -1,11 +1,12 @@
 package xyz.draumaz.sustenance.ui.components
 
+import xyz.draumaz.sustenance.ui.theme.legibleAgainst
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,43 +27,42 @@ fun NutrientIconList(
     nutrients: FoodNutrients,
     modifier: Modifier = Modifier
 ) {
-    Row(
+    FlowRow(
         modifier = modifier,
-        horizontalArrangement = Arrangement.Start,
-        verticalAlignment = Alignment.CenterVertically
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        NutrientIconItem(Metric.PROTEIN, nutrients.protein, Modifier.width(42.dp))
-        NutrientIconItem(Metric.CARBS, nutrients.carbs, Modifier.width(42.dp))
-        NutrientIconItem(Metric.FAT, nutrients.fat, Modifier.width(42.dp))
-        if (nutrients.sugar > 1.0) NutrientIconItem(Metric.SUGAR, nutrients.sugar, Modifier.width(42.dp))
-        if (nutrients.sodium > 50.0) NutrientIconItem(Metric.SODIUM, nutrients.sodium, Modifier.width(54.dp))
+        NutrientIconItem(Metric.PROTEIN, nutrients.protein)
+        NutrientIconItem(Metric.CARBS, nutrients.carbs)
+        NutrientIconItem(Metric.FAT, nutrients.fat)
+        if (nutrients.sugar > 1.0) NutrientIconItem(Metric.SUGAR, nutrients.sugar)
+        if (nutrients.sodium > 50.0) NutrientIconItem(Metric.SODIUM, nutrients.sodium)
     }
 }
 
 @Composable
-private fun NutrientIconItem(metric: Metric, value: Double, modifier: Modifier = Modifier) {
-    if (value < 0.1) {
-        Spacer(modifier)
-        return
-    }
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+private fun NutrientIconItem(metric: Metric, value: Double) {
+    if (value < 0.1) return
+    Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
             imageVector = metric.icon,
             contentDescription = metric.title(),
-            tint = metric.harmonizedAccent(),
+            tint = metric.harmonizedAccent().legibleAgainst(
+                MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.colorScheme.onSurface, 3f,
+            ),
             modifier = Modifier.size(14.dp)
         )
         Spacer(Modifier.padding(horizontal = 1.dp))
         Text(
             text = metric.formatValue(value.toFloat()),
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text(
             text = stringResource(metric.unitRes),
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

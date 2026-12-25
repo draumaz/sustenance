@@ -2,6 +2,9 @@
 
 package xyz.draumaz.sustenance.ui.settings
 
+import xyz.draumaz.sustenance.ui.theme.legibleAgainst
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import xyz.draumaz.sustenance.ui.components.ExpressiveShapes
 import xyz.draumaz.sustenance.ui.components.ShapeBadge
 import xyz.draumaz.sustenance.ui.components.expressiveContainerPair
@@ -1439,7 +1442,7 @@ private val TwoColumnWidth = 1280.dp
 /** Sections stacked with the list's spacing between each label and card. */
 @Composable
 private fun SettingsColumn(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) { content() }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
 }
 
 @Composable
@@ -1538,6 +1541,7 @@ private fun ToggleRow(
         icon = icon,
         title = title,
         subtitle = subtitle,
+        checked = checked,
         onClick = {
             haptics.performHapticFeedback(
                 if (checked) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn
@@ -1555,17 +1559,21 @@ private fun SettingRow(
     title: String,
     subtitle: String,
     onClick: () -> Unit,
+    checked: Boolean? = null,
     content: (@Composable () -> Unit)? = null
 ) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .then(
+                if (checked == null) Modifier.clickable(onClick = onClick)
+                else Modifier.toggleable(checked, role = Role.Switch, onValueChange = { onClick() })
+            )
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val (bg, fg) = expressiveContainerPair(title)
-        ShapeBadge(icon, ExpressiveShapes.forKey(title), size = 40.dp, container = bg, content = fg)
+        val (bg, fg) = expressiveContainerPair(icon.name)
+        ShapeBadge(icon, ExpressiveShapes.forKey(icon.name), size = 40.dp, container = bg, content = fg)
         Spacer(Modifier.size(16.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
@@ -1592,8 +1600,8 @@ private fun WeightUnitRow(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val (bg, fg) = expressiveContainerPair(title)
-            ShapeBadge(Icons.Rounded.MonitorWeight, ExpressiveShapes.forKey(title), size = 40.dp, container = bg, content = fg)
+            val (bg, fg) = expressiveContainerPair(Icons.Rounded.MonitorWeight.name)
+            ShapeBadge(Icons.Rounded.MonitorWeight, ExpressiveShapes.forKey(Icons.Rounded.MonitorWeight.name), size = 40.dp, container = bg, content = fg)
             Spacer(Modifier.size(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
@@ -1644,8 +1652,8 @@ private fun BingeCheckModeRow(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val (bg, fg) = expressiveContainerPair(title)
-            ShapeBadge(Icons.Rounded.Spa, ExpressiveShapes.forKey(title), size = 40.dp, container = bg, content = fg)
+            val (bg, fg) = expressiveContainerPair(Icons.Rounded.Spa.name)
+            ShapeBadge(Icons.Rounded.Spa, ExpressiveShapes.forKey(Icons.Rounded.Spa.name), size = 40.dp, container = bg, content = fg)
             Spacer(Modifier.size(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
@@ -1715,7 +1723,10 @@ private val BingeCheckMode.summaryRes: Int
     }
 
 /** Green used to mark a verified API key / model. */
-private val VerifiedColor = Color(0xFF4CAF50)
+private val VerifiedColor: Color
+    @Composable get() = Color(0xFF4CAF50).legibleAgainst(
+        MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.colorScheme.onSurface,
+    )
 
 /**
  * A read-only text field styled like the settings' other inputs but tap-to-open: the field

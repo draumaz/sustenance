@@ -1,5 +1,6 @@
 package xyz.draumaz.sustenance.ui.components
 
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -271,7 +272,7 @@ fun FoodReviewDialog(
                             contentColor = MaterialTheme.colorScheme.onSurface
                         ),
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(48.dp)
                             .repeatingClickable(
                                 interactionSource = minusInteractionSource,
                                 onAdjust = { multiplier ->
@@ -288,7 +289,7 @@ fun FoodReviewDialog(
                         Icon(Icons.Rounded.Remove, stringResource(R.string.less))
                     }
 
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         BasicTextField(
                             value = quantityText,
                             onValueChange = { newValue ->
@@ -306,7 +307,8 @@ fun FoodReviewDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             ),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.widthIn(min = 60.dp)
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
                         )
                         Text(
                             text = stringResource(R.string.grams_label),
@@ -325,7 +327,7 @@ fun FoodReviewDialog(
                             contentColor = MaterialTheme.colorScheme.onPrimary
                         ),
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(48.dp)
                             .repeatingClickable(
                                 interactionSource = plusInteractionSource,
                                 onAdjust = { multiplier ->
@@ -345,7 +347,7 @@ fun FoodReviewDialog(
             if (judgementalMode) {
                 Spacer(Modifier.width(8.dp))
                 val isNegative = judgement is Metric.Judgement.Negative
-                val color = if (isNegative) MaterialTheme.colorScheme.error else Color(0xFF4CAF50)
+                val color = if (isNegative) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
 
                 Box(
                     modifier = Modifier
@@ -743,12 +745,11 @@ private fun NutritionFactsLabel(
 
             HorizontalDivider(thickness = 7.dp, color = contentColor)
 
-            // Calories Row
-            Row(
+            // Keep the daily value heading readable when the calorie count is wide.
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 10.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -912,8 +913,8 @@ private fun NutritionFactsRow(
             .padding(
                 start = if (isIndented) 22.dp else 10.dp,
                 end = 10.dp,
-                top = 2.dp,
-                bottom = 2.dp
+                top = 4.dp,
+                bottom = 4.dp
             ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
@@ -924,6 +925,7 @@ private fun NutritionFactsRow(
         ) {
             Text(
                 text = label,
+                modifier = Modifier.weight(1f, fill = false),
                 style = MaterialTheme.typography.bodyMedium.copy(
                     fontSize = 13.sp,
                     fontWeight = if (isBold) FontWeight.Bold else FontWeight.Normal

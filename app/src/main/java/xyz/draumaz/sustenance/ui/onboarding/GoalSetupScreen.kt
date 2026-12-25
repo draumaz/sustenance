@@ -1,5 +1,9 @@
 package xyz.draumaz.sustenance.ui.onboarding
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -165,7 +169,7 @@ fun GoalSetupScreen(
                     onSave(toSave)
                 },
                 enabled = allValid,
-                modifier = Modifier.fillMaxWidth().height(56.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 shape = CircleShape,
             ) {
                 Text(stringResource(R.string.goal_setup_save), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -216,63 +220,69 @@ private fun GoalSection(
             val lastField = isLast && i == metrics.lastIndex
             Surface(shape = shape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
                 Column {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val accent = metric.harmonizedAccent()
-                        Box(
-                            Modifier.size(40.dp).clip(CircleShape).background(accent.copy(alpha = 0.2f)),
-                            contentAlignment = Alignment.Center,
+                    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        val stacked = maxWidth < 300.dp * LocalDensity.current.fontScale
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
+                            maxItemsInEachRow = if (stacked) 1 else 2,
                         ) {
-                            Icon(metric.icon, null, tint = accent, modifier = Modifier.size(22.dp))
-                        }
-                        Spacer(Modifier.width(16.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                metric.title(),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                stringResource(
-                                    when {
-                                        metric == Metric.WEIGHT -> R.string.goal_setup_target_weight
-                                        metric == Metric.CARBS -> R.string.goal_setup_total_carbs
-                                        metric.moreIsBetter -> R.string.goal_setup_daily_goal
-                                        else -> R.string.goal_setup_daily_limit
-                                    }
+                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                val accent = metric.harmonizedAccent()
+                                Box(
+                                    Modifier.size(40.dp).clip(CircleShape).background(accent.copy(alpha = 0.2f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(metric.icon, null, tint = accent, modifier = Modifier.size(22.dp))
+                                }
+                                Spacer(Modifier.width(16.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        metric.title(),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        stringResource(
+                                            when {
+                                                metric == Metric.WEIGHT -> R.string.goal_setup_target_weight
+                                                metric == Metric.CARBS -> R.string.goal_setup_total_carbs
+                                                metric.moreIsBetter -> R.string.goal_setup_daily_goal
+                                                else -> R.string.goal_setup_daily_limit
+                                            }
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            val value = text[metric].orEmpty()
+                            val isError = if (metric == Metric.WEIGHT) {
+                                value.isNotBlank() && (parseDecimal(value)?.let { it > 0.0 } != true)
+                            } else {
+                                parseDecimal(value) == null
+                            }
+                            val unitRes = if (metric == Metric.WEIGHT) weightUnit.unitRes else metric.unitRes
+                            OutlinedTextField(
+                                value = value,
+                                onValueChange = { text[metric] = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                                singleLine = true,
+                                isError = isError,
+                                shape = MaterialTheme.shapes.large,
+                                textStyle = MaterialTheme.typography.titleMedium.copy(textAlign = TextAlign.End),
+                                suffix = { Text(stringResource(unitRes)) },
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Decimal,
+                                    imeAction = if (lastField) ImeAction.Done else ImeAction.Next,
                                 ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                keyboardActions = KeyboardActions(
+                                    onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                                    onDone = { focusManager.clearFocus() },
+                                ),
+                                modifier = if (stacked) Modifier.fillMaxWidth() else Modifier.width(132.dp),
                             )
                         }
-                        Spacer(Modifier.width(12.dp))
-                        val value = text[metric].orEmpty()
-                        val isError = if (metric == Metric.WEIGHT) {
-                            value.isNotBlank() && (parseDecimal(value)?.let { it > 0.0 } != true)
-                        } else {
-                            parseDecimal(value) == null
-                        }
-                        val unitRes = if (metric == Metric.WEIGHT) weightUnit.unitRes else metric.unitRes
-                        OutlinedTextField(
-                            value = value,
-                            onValueChange = { text[metric] = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
-                            singleLine = true,
-                            isError = isError,
-                            shape = MaterialTheme.shapes.large,
-                            textStyle = MaterialTheme.typography.titleMedium.copy(textAlign = TextAlign.End),
-                            suffix = { Text(stringResource(unitRes)) },
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Decimal,
-                                imeAction = if (lastField) ImeAction.Done else ImeAction.Next,
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onNext = { focusManager.moveFocus(FocusDirection.Down) },
-                                onDone = { focusManager.clearFocus() },
-                            ),
-                            modifier = Modifier.width(132.dp),
-                        )
                     }
                     blurbs[metric]?.let { blurb ->
                         var body = stringResource(blurb)

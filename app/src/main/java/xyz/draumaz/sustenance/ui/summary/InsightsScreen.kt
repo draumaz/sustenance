@@ -2,6 +2,9 @@
 
 package xyz.draumaz.sustenance.ui.summary
 
+import androidx.compose.ui.text.rememberTextMeasurer
+import xyz.draumaz.sustenance.ui.theme.legibleAgainst
+import xyz.draumaz.sustenance.ui.components.ExpressiveSprings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
@@ -63,7 +66,6 @@ import android.view.HapticFeedbackConstants
 import xyz.draumaz.sustenance.R
 import xyz.draumaz.sustenance.ui.components.selectionBorder
 import xyz.draumaz.sustenance.ui.components.metricFlyIn
-import xyz.draumaz.sustenance.ui.components.GlassDefaults
 import xyz.draumaz.sustenance.ui.components.glassIfSupported
 import xyz.draumaz.sustenance.ui.components.glassOr
 import xyz.draumaz.sustenance.ui.components.ReadableGutter
@@ -76,15 +78,12 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.AnnotatedString
 import xyz.draumaz.sustenance.ui.components.withBoldAmounts
@@ -114,8 +113,6 @@ fun InsightsScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val summary by vm.summary.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
-    val density = LocalDensity.current
-    var statCardHeight by remember { mutableIntStateOf(0) }
     val summaryVisible = summary != DaySummaryState.Hidden
     // The ViewModel shows the card (spinning) before the stats load, but if it does arrive later
     // (e.g. the first food of the day is logged while Insights is open), LazyColumn keeps the old
@@ -214,7 +211,6 @@ fun InsightsScreen(
                     item(key = "ai_summary") {
                         DaySummaryCard(
                             state = summary,
-                            collapsedHeight = with(density) { statCardHeight.toDp() },
                             onRetry = vm::retrySummary,
                             modifier = Modifier.animateItem(),
                         )
@@ -227,10 +223,6 @@ fun InsightsScreen(
                     AnimatedVisibility(
                         visible = true,
                         enter = fadeIn() + slideInVertically { it / 4 },
-                        // The summary card's collapsed height follows the first stat card.
-                        modifier = if (stat == state.stats.first()) {
-                            Modifier.onSizeChanged { statCardHeight = it.height }
-                        } else Modifier,
                     ) {
                         InsightCard(
                             stat = stat,
@@ -258,14 +250,12 @@ fun InsightsScreen(
 }
 
 /**
- * Gemini's take on the day. Collapsed it matches the stat cards' height ([collapsedHeight], 0
- * until one has been measured) and shows just the headline; tapping expands the full summary.
+ * The summary sizes to its own headline so a long stat title never adds empty space.
  * Shows a spinner until Gemini answers, and a tap retries if it couldn't.
  */
 @Composable
 private fun DaySummaryCard(
     state: DaySummaryState,
-    collapsedHeight: Dp,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -282,18 +272,17 @@ private fun DaySummaryCard(
         enabled = ready || state is DaySummaryState.Failed,
         modifier = modifier
             .fillMaxWidth()
-            // Before the height so the expand/collapse animates instead of snapping.
-            .animateContentSize()
-            .then(if (!open && collapsedHeight > 0.dp) Modifier.height(collapsedHeight) else Modifier)
+            .animateContentSize(ExpressiveSprings.defaultSpatial())
             // Glass as the stat cards below (see InsightCard).
             .glassIfSupported(
                 MaterialTheme.shapes.extraLarge,
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = GlassDefaults.CardTint),
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.88f),
             ),
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(
             containerColor = glassOr(MaterialTheme.colorScheme.primaryContainer),
             disabledContainerColor = glassOr(MaterialTheme.colorScheme.primaryContainer),
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             disabledContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         ),
     ) {
@@ -321,7 +310,7 @@ private fun DaySummaryCard(
             Spacer(Modifier.height(if (open) 12.dp else 8.dp))
             when (state) {
                 is DaySummaryState.Loading -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Spacer(Modifier.size(12.dp))
                     Text(stringResource(R.string.insights_summary_loading), style = summaryBodyStyle())
                 }
@@ -344,18 +333,14 @@ private fun summaryBodyStyle(): TextStyle = MaterialTheme.typography.bodyMedium.
 )
 
 @Composable
-private fun ColumnScope.SummaryBody(summary: DaySummaryText, expanded: Boolean, yesterday: Boolean) {
+private fun SummaryBody(summary: DaySummaryText, expanded: Boolean, yesterday: Boolean) {
     val body = summaryBodyStyle()
     if (!expanded) {
-        // Collapsed: just the gist. weight(fill = false) caps it at the space the card's fixed
-        // height leaves, so a long headline ends in an ellipsis instead of being sliced mid-line
-        // (Text ellipsises against a height limit, but maxLines alone ignores it).
         Text(
             summary.headline.ifEmpty { summary.points.firstOrNull().orEmpty() }.withBoldAmounts(),
             style = body.copy(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
         )
         return
     }
@@ -373,7 +358,7 @@ private fun ColumnScope.SummaryBody(summary: DaySummaryText, expanded: Boolean, 
                 // Looking back at yesterday, the tips are for today.
                 stringResource(if (yesterday) R.string.insights_summary_today else R.string.insights_summary_tomorrow),
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
             summary.tomorrow.forEach { SummaryBullet(it.withBoldAmounts(), body) }
         }
@@ -389,7 +374,7 @@ private fun SummaryBullet(text: AnnotatedString, style: TextStyle) {
                 .padding(top = 8.dp)
                 .size(6.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary)
+                .background(MaterialTheme.colorScheme.onPrimaryContainer)
         )
         Spacer(Modifier.size(12.dp))
         Text(text, style = style)
@@ -443,14 +428,18 @@ private fun InsightCard(
     ) {
         Column(Modifier.padding(horizontal = 24.dp, vertical = 18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                GoalRing(progress = stat.progress, color = accent, diameter = 64.dp, stroke = 10.dp) {
-                    Text(
-                        "${(stat.progress * 100).roundToInt()}%",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Black,
-                    )
+                val percent = "${(stat.progress * 100).roundToInt()}%"
+                val percentStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black)
+                val labelWidth = rememberTextMeasurer().measure(percent, percentStyle).size.width
+                val outside = with(LocalDensity.current) { labelWidth.toDp() > 44.dp }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    GoalRing(progress = stat.progress, color = accent, diameter = 64.dp, stroke = 8.dp) {
+                        if (outside) Icon(stat.metric.icon, null)
+                        else Text(percent, style = percentStyle)
+                    }
+                    if (outside) Text(percent, style = percentStyle)
                 }
-                Spacer(Modifier.size(20.dp))
+                Spacer(Modifier.size(16.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         stat.metric.title(netCarbs),
@@ -486,9 +475,9 @@ private fun InsightCard(
                 if (editEnabled) {
                     IconButton(
                         onClick = onEdit,
-                        modifier = Modifier.clip(CircleShape).background(accent.copy(alpha = 0.2f))
+                        modifier = Modifier.clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainerHighest)
                     ) {
-                        Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.edit_goal_desc), tint = accent, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.edit_goal_desc), tint = accent.legibleAgainst(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurface), modifier = Modifier.size(20.dp))
                     }
                 }
             }

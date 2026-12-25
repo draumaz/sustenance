@@ -2,6 +2,8 @@
 
 package xyz.draumaz.sustenance.ui.components
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.RowScope
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -77,9 +79,7 @@ import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.selection.selectable
@@ -94,8 +94,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import xyz.draumaz.sustenance.R
 import xyz.draumaz.sustenance.data.Metric
@@ -351,7 +349,8 @@ fun ExpressiveNavigationBar(
                             label = ownedMetric?.title(netCarbs) ?: stringResource(dest.labelRes),
                             icon = ownedMetric?.icon ?: dest.icon,
                             selected = selected,
-                            modifier = Modifier.onPlaced(dragTargets.track(dest.route, selected) { onNavigate(dest) }),
+                            modifier = (if (selected) Modifier.weight(1f, fill = false) else Modifier)
+                                .onPlaced(dragTargets.track(dest.route, selected) { onNavigate(dest) }),
                             onClick = { onNavigate(dest) }
                         )
                     }
@@ -394,7 +393,8 @@ fun ExpressiveNavigationBar(
                         },
                         selected = todaySelected,
                         // Dragging onto Today only ever navigates: Log (the camera) needs a tap.
-                        modifier = Modifier.onPlaced(dragTargets.track(todayDest.route, todaySelected) { onNavigate(todayDest) }),
+                        modifier = (if (todaySelected) Modifier.weight(1f, fill = false) else Modifier)
+                            .onPlaced(dragTargets.track(todayDest.route, todaySelected) { onNavigate(todayDest) }),
                         onLongHold = if (isLog) {
                             { onSelectGallery(); onLogClick() }
                         } else null,
@@ -485,8 +485,8 @@ private fun KestrelNavButton(
 ) {
     val (interactionSource, handleClick) = rememberLongHoldClick(onClick, onLongHold)
     val cs = MaterialTheme.colorScheme
-    val contentColor by animateColorAsState(if (selected) cs.onPrimary else cs.onSurfaceVariant, tween(250), label = "navFg")
-    val pillColor by animateColorAsState(if (selected) cs.primary else cs.primary.copy(alpha = 0f), tween(250), label = "navBg")
+    val contentColor by animateColorAsState(if (selected) cs.onPrimary else cs.onSurfaceVariant, ExpressiveSprings.defaultEffects(), label = "navFg")
+    val pillColor by animateColorAsState(if (selected) cs.primary else cs.primary.copy(alpha = 0f), ExpressiveSprings.defaultEffects(), label = "navBg")
     Row(
         modifier
             // Pressed in while held, springing back out on release.
@@ -503,7 +503,7 @@ private fun KestrelNavButton(
                 onClick = handleClick,
             )
             // The selected pill grows to fit its label with a little bounce.
-            .animateContentSize(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow))
+            .animateContentSize(ExpressiveSprings.defaultSpatial())
             .padding(horizontal = if (selected) 18.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -511,7 +511,7 @@ private fun KestrelNavButton(
         Icon(icon, if (selected) null else label, Modifier.size(24.dp), tint = contentColor)
         if (selected) {
             Spacer(Modifier.width(8.dp))
-            Text(label, style = MaterialTheme.typography.labelLargeEmphasized, color = contentColor, maxLines = 1)
+            Text(label, style = MaterialTheme.typography.labelLargeEmphasized, color = contentColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -521,7 +521,7 @@ private fun KestrelNavButton(
  * the rest are standard icon buttons.
  */
 @Composable
-private fun ToolbarAction(
+private fun RowScope.ToolbarAction(
     label: String,
     icon: ImageVector,
     emphasized: Boolean,
@@ -533,7 +533,7 @@ private fun ToolbarAction(
     if (emphasized) {
         FilledTonalButton(
             onClick = handleClick,
-            modifier = Modifier.pressScale(interactionSource),
+            modifier = Modifier.weight(1f, fill = false).pressScale(interactionSource),
             contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
             interactionSource = interactionSource
         ) {
@@ -543,7 +543,7 @@ private fun ToolbarAction(
                 modifier = Modifier.size(ButtonDefaults.IconSize)
             )
             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-            Text(text = label, maxLines = 1)
+            Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     } else {
         IconButton(

@@ -84,6 +84,7 @@ fun LineChart(
         }
         return
     }
+    val selectedInk = MaterialTheme.colorScheme.onSurface
     val values = points.map { it.value }
     val minVal = values.min()
     val maxVal = values.max()
@@ -294,12 +295,12 @@ fun LineChart(
                     val y = size.height - (((p.value - min) / range) * size.height * 0.8f) - (size.height * 0.1f)
 
                     drawLine(
-                        color = color.copy(alpha = 0.4f),
+                        color = selectedInk.copy(alpha = 0.6f),
                         start = Offset(x, 0f),
                         end = Offset(x, size.height),
                         strokeWidth = 2.dp.toPx()
                     )
-                    drawCircle(Color.White, radius = 6.dp.toPx(), center = Offset(x, y))
+                    drawCircle(selectedInk, radius = 8.dp.toPx(), center = Offset(x, y))
                     drawCircle(color, radius = 6.dp.toPx(), center = Offset(x, y), style = Stroke(width = 3.dp.toPx()))
                 }
             }

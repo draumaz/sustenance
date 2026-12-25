@@ -1,5 +1,8 @@
 package xyz.draumaz.sustenance.ui.history
 
+import androidx.compose.ui.graphics.compositeOver
+import xyz.draumaz.sustenance.ui.theme.legibleAgainst
+import androidx.compose.foundation.layout.FlowRow
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
@@ -200,6 +203,11 @@ fun HistoryRow(
     onLongClick: () -> Unit
 ) {
     val view = LocalView.current
+    val colors = MaterialTheme.colorScheme
+    val ink = (item.accentColor ?: colors.primary).legibleAgainst(
+        item.accentColor?.copy(alpha = 0.25f)?.compositeOver(colors.surfaceContainer) ?: colors.surfaceContainerLow,
+        colors.onSurface,
+    )
     val content = @Composable {
         Box(modifier = Modifier.padding(12.dp)) {
             Column {
@@ -220,7 +228,7 @@ fun HistoryRow(
                     Text(
                         text = "${item.nutrients.calories.toInt()} ${stringResource(R.string.unit_kcal)}",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = item.accentColor ?: MaterialTheme.colorScheme.primary,
+                        color = ink,
                         fontWeight = FontWeight.Black
                     )
                     if (item.isPinned) {
@@ -229,25 +237,22 @@ fun HistoryRow(
                             Icons.Rounded.PushPin,
                             contentDescription = null,
                             modifier = Modifier.size(14.dp),
-                            tint = item.accentColor ?: MaterialTheme.colorScheme.primary
+                            tint = ink
                         )
                     }
                 }
                 
-                Spacer(Modifier.height(2.dp))
-
-                Row(
+                Spacer(Modifier.height(4.dp))
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
                         text = "${item.nutrients.servingSize} • $timeText",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(end = 12.dp),
                     )
                     NutrientIconList(item.nutrients)
                 }
@@ -257,7 +262,7 @@ fun HistoryRow(
 
     if (showBackground) {
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = MaterialTheme.shapes.medium,
             color = item.accentColor?.copy(alpha = 0.25f) ?: MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = modifier
                 .fillMaxWidth()

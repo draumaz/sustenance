@@ -1,5 +1,6 @@
 package xyz.draumaz.sustenance.ui.components
 
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -57,7 +58,9 @@ private val ColumnGap = 12.dp
  * the line instead of past the edge the rows' kcal end at.
  */
 @Immutable
-class LedgerColumns internal constructor(internal val widths: List<Dp>, internal val trailing: Dp)
+class LedgerColumns internal constructor(internal val widths: List<Dp>, internal val trailing: Dp) {
+    val requiredWidth = widths.fold(trailing) { total, width -> total + width } + ColumnGap * widths.lastIndex
+}
 
 /** What a number shows: a faint dash where the value rounds to nothing. */
 private fun ledgerText(metric: Metric, value: Double): String? =
@@ -151,7 +154,11 @@ fun LedgerHeads(columns: LedgerColumns, modifier: Modifier = Modifier) {
  * the column, so the totals' digits stay in line with the rows' bare ones below.
  */
 @Composable
-fun LedgerTotals(values: List<Double>, columns: LedgerColumns, modifier: Modifier = Modifier) {
+fun LedgerTotals(values: List<Double>, columns: LedgerColumns?, modifier: Modifier = Modifier) {
+    if (columns == null) {
+        WrappedLedger(values, totalStyle(), modifier)
+        return
+    }
     val style = totalStyle()
     LedgerLine(columns, modifier) { i, metric ->
         val text = ledgerText(metric, values[i])
@@ -185,12 +192,35 @@ fun LedgerTotals(values: List<Double>, columns: LedgerColumns, modifier: Modifie
 
 /** A food's numbers, bare (the heading's icon names the column, its total gives the unit). */
 @Composable
-fun LedgerNumbers(nutrients: FoodNutrients, columns: LedgerColumns, modifier: Modifier = Modifier) {
+fun LedgerNumbers(nutrients: FoodNutrients, columns: LedgerColumns?, modifier: Modifier = Modifier) {
+    if (columns == null) {
+        WrappedLedger(nutrients.ledgerValues(), rowStyle(), modifier)
+        return
+    }
     val style = rowStyle()
     val values = nutrients.ledgerValues()
     LedgerLine(columns, modifier) { i, metric ->
         val text = ledgerText(metric, values[i])
         if (text == null) Dash(style)
         else Text(text, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+    }
+}
+
+// When the aligned table cannot fit, keep each icon, amount and unit together.
+@Composable
+private fun WrappedLedger(values: List<Double>, style: TextStyle, modifier: Modifier) {
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        LedgerMetrics.forEachIndexed { index, metric ->
+            val amount = ledgerText(metric, values[index]) ?: return@forEachIndexed
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(metric.icon, metric.title(), Modifier.size(IconSize), tint = metric.harmonizedAccent())
+                Spacer(Modifier.width(UnitGap))
+                Text(amount + stringResource(metric.unitRes), style = style)
+            }
+        }
     }
 }

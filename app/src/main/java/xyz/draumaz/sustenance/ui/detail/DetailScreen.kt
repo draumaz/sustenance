@@ -1,5 +1,10 @@
 package xyz.draumaz.sustenance.ui.detail
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.graphics.compositeOver
+import xyz.draumaz.sustenance.ui.theme.legibleAgainst
+import xyz.draumaz.sustenance.ui.components.FittedValue
 import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.draw.drawBehind
@@ -471,7 +476,7 @@ private fun Modifier.fadeTopEdge(height: Dp): Modifier = this
 private val IntakeDayFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d")
 
 /** The width of a food row's delete button, which ends its first line. */
-private val DeleteSlot = 24.dp
+private val DeleteSlot = 48.dp
 
 private fun RecordRow.deletable() = isEditable && id != null
 
@@ -486,10 +491,10 @@ private fun foodRowInset(row: RecordRow, inCluster: Boolean): Dp =
 /**
  * A meal period's header: its name and total energy, then the ledger's column headings and
  * the period's totals under them (see NutrientLedger.kt). [endInset] is where the rows'
- * columns and kcal end, measured from the period's edge.
+ * columns end, measured from the period's edge.
  */
 @Composable
-private fun PeriodHeader(section: String, foods: List<FoodNutrients>, ledger: LedgerColumns, endInset: Dp) {
+private fun PeriodHeader(section: String, foods: List<FoodNutrients>, ledger: LedgerColumns?, endInset: Dp) {
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = endInset, top = 4.dp, bottom = 4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -513,8 +518,10 @@ private fun PeriodHeader(section: String, foods: List<FoodNutrients>, ledger: Le
         }
         if (foods.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
-            LedgerHeads(ledger, Modifier.fillMaxWidth())
-            Spacer(Modifier.height(2.dp))
+            if (ledger != null) {
+                LedgerHeads(ledger, Modifier.fillMaxWidth())
+                Spacer(Modifier.height(2.dp))
+            }
             LedgerTotals(foods.sumLedger(), ledger, Modifier.fillMaxWidth())
         }
     }
@@ -540,11 +547,10 @@ private fun FoodItemsCard(
     fun RecordRow.rowKey(): Any = id ?: "$primary@$startTime"
     // Only rows still staying count, so a cluster losing a row turns plain.
     fun List<RecordRow>.isCluster() = count { !it.leaving() } > 1
-    // One deletable row anywhere gives every row the delete button's column, so the kcal and
-    // the nutrient columns end in the same place on rows with and without the button.
+    // Reserve a full touch target beside kcal. The ledger below uses the whole row.
     val reserveDelete = sections.any { (_, rows) -> rows.any { it.deletable() } }
     // One set of column widths for the whole card, so every period's columns line up too.
-    val ledger = rememberLedgerColumns(
+    val measuredLedger = rememberLedgerColumns(
         rows = sections.flatMap { (_, rows) -> rows.mapNotNull { it.nutrients?.ledgerValues() } },
         totals = sections.mapNotNull { (_, rows) -> rows.mapNotNull { it.nutrients }.takeIf { it.isNotEmpty() }?.sumLedger() },
     )
@@ -553,7 +559,19 @@ private fun FoodItemsCard(
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
-        Column(Modifier.padding(vertical = 12.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // The narrowest row has period gutters, cluster insets on both sides and a time.
+            val timeStyle = MaterialTheme.typography.labelSmall
+            val measurer = rememberTextMeasurer()
+            val timeWidth = remember(sections, timeStyle, measurer) {
+                sections.flatMap { it.second }.maxOfOrNull {
+                    measurer.measure(it.secondary.substringAfter(" • ", ""), timeStyle).size.width
+                } ?: 0
+            }
+            val ledger = measuredLedger.takeIf {
+                it.requiredWidth + 92.dp + with(LocalDensity.current) { timeWidth.toDp() } <= maxWidth
+            }
+            Column(Modifier.padding(vertical = 12.dp)) {
             Text(
                 when (dateOffset) {
                     0 -> stringResource(R.string.todays_intake)
@@ -593,7 +611,7 @@ private fun FoodItemsCard(
                     // cluster or drawn without a tint still line up with the rest and the header.
                     val columnsEnd = groupedItems.maxOf { group ->
                         group.maxOf { foodRowInset(it, inCluster = group.isCluster()) }
-                    } + if (reserveDelete) DeleteSlot else 0.dp
+                    }
 
                     // Rows on their way out don't count, so the totals drop as a delete animates
                     // instead of after it.
@@ -635,6 +653,7 @@ private fun FoodItemsCard(
                 }
               }
             } }
+            }
         }
     }
 }
@@ -646,14 +665,19 @@ private fun FoodRecordRow(
     onReLog: (FoodNutrients) -> Unit,
     onDelete: (String) -> Unit,
     glowAlpha: () -> Float = { 0f },
-    ledger: LedgerColumns,
+    ledger: LedgerColumns?,
     reserveDelete: Boolean = false,
     columnsEndPadding: Dp = 0.dp,
 ) {
     val secondaryParts = item.secondary.split(" • ")
     val kcal = secondaryParts.getOrNull(0) ?: ""
     val time = secondaryParts.getOrNull(1) ?: ""
-    val kcalColor = item.accentColor ?: MaterialTheme.colorScheme.primary
+    val colors = MaterialTheme.colorScheme
+    val kcalColor = (item.accentColor ?: colors.primary).legibleAgainst(
+        item.accentColor?.copy(alpha = 0.25f)?.compositeOver(colors.surfaceContainerHighest)
+            ?: colors.surfaceContainerLow,
+        colors.onSurface,
+    )
 
     val view = LocalView.current
     Surface(
@@ -709,15 +733,13 @@ private fun FoodRecordRow(
                 if (item.isEditable && item.id != null) {
                     IconButton(
                         onClick = { onDelete(item.id) },
-                        modifier = Modifier
-                            .size(24.dp)
-                            .padding(start = 4.dp)
+                        modifier = Modifier.size(DeleteSlot)
                     ) {
                         Icon(
                             Icons.Rounded.Delete,
                             contentDescription = stringResource(R.string.delete),
-                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.6f),
-                            modifier = Modifier.size(16.dp)
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 } else if (reserveDelete) {
@@ -732,12 +754,12 @@ private fun FoodRecordRow(
                 Text(
                     time,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
                 // Only the time's own width: the ledger's seven columns need the rest on a phone.
                 Spacer(Modifier.width(12.dp))
-                // The card's ledger columns, ending under the kcal figure (see foodRowInset).
+                // Keep the rightmost values aligned across rows (see foodRowInset).
                 item.nutrients?.let {
                     LedgerNumbers(it, ledger, Modifier.weight(1f).padding(end = columnsEndPadding))
                 }
@@ -767,10 +789,12 @@ private fun HeaderCard(d: MetricDetail, onEditGoal: () -> Unit) {
             else lerp(baseAccent, warnRed, progress)
         }
     }
+    val colors = MaterialTheme.colorScheme
+    val ink = accent.legibleAgainst(colors.surfaceContainerHigh, colors.onSurface)
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh),
     ) {
         // Min height (not fixed) so taller Cyrillic glyphs can grow the card instead of clipping
         // the goal row (ru locale); on the Row rather than the Card so content stays centered.
@@ -783,46 +807,27 @@ private fun HeaderCard(d: MetricDetail, onEditGoal: () -> Unit) {
                     .background(accent.copy(alpha = 0.15f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(d.metric.icon, null, tint = accent, modifier = Modifier.size(32.dp))
+                Icon(d.metric.icon, null, tint = ink, modifier = Modifier.size(32.dp))
             }
                 Spacer(Modifier.size(20.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-                    val baseHeadlineStyle = MaterialTheme.typography.headlineLarge
-                    var textStyle by remember(d.headline, baseHeadlineStyle) {
-                        mutableStateOf(if (d.headline.contains("/")) {
-                            baseHeadlineStyle.copy(
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 0.sp
-                            )
-                        } else {
-                            baseHeadlineStyle.copy(
-                                fontSize = 32.sp,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = (-1).sp
-                            )
-                        })
-                    }
-
-                    Text(
-                        text = d.headline,
-                        style = textStyle,
-                        maxLines = 1,
-                        softWrap = false,
-                        onTextLayout = { result ->
-                            if (result.hasVisualOverflow) {
-                                textStyle = textStyle.copy(fontSize = textStyle.fontSize * 0.9f)
-                            }
-                        }
+                    val ratio = d.headline.contains("/")
+                    FittedValue(
+                        d.headline,
+                        MaterialTheme.typography.headlineLarge.copy(
+                            fontSize = if (ratio) 24.sp else 32.sp,
+                            letterSpacing = if (ratio) 0.sp else (-1).sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        minimumSp = 20,
                     )
                     d.caption?.let {
                         Text(
                             it.uppercase(), 
                             style = MaterialTheme.typography.labelMedium, 
                             fontWeight = FontWeight.ExtraBold,
-                            color = accent,
+                            color = ink,
                             letterSpacing = 1.sp,
-                            maxLines = 1
                         )
                     }
                     d.goal?.let {
@@ -831,8 +836,7 @@ private fun HeaderCard(d: MetricDetail, onEditGoal: () -> Unit) {
                             Text(
                                 "$label: ${d.metric.formatValue(it)} ${stringResource(d.unitRes)}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                maxLines = 1
+                                color = colors.onSurfaceVariant,
                             )
                         }
                     }
@@ -840,7 +844,7 @@ private fun HeaderCard(d: MetricDetail, onEditGoal: () -> Unit) {
                 if (d.isGoalEditable) {
                     val editDesc = if (d.metric == Metric.CALORIC_BALANCE) stringResource(R.string.edit_offset_desc) else stringResource(R.string.edit_goal_desc)
                     IconButton(onClick = onEditGoal) {
-                        Icon(Icons.Rounded.Edit, contentDescription = editDesc, tint = accent.copy(alpha = 0.6f))
+                        Icon(Icons.Rounded.Edit, contentDescription = editDesc, tint = ink)
                     }
                 }
         }
@@ -857,7 +861,9 @@ private fun ChartCard(d: MetricDetail, selectedIndex: Int?, onSelectedIndexChang
         Box(Modifier.fillMaxWidth().height(200.dp).padding(24.dp)) {
             LineChart(
                 points = d.points, 
-                color = d.metric.harmonizedAccent(), 
+                color = d.metric.harmonizedAccent().legibleAgainst(
+                    MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurface,
+                ),
                 modifier = Modifier.fillMaxSize(), 
                 unit = stringResource(d.unitRes),
                 goal = d.goal,
@@ -945,7 +951,7 @@ private fun RecordItem(row: RecordRow, selected: Boolean = false, onClick: (() -
                     Text(
                         text = row.secondary,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     NutrientIconList(row.nutrients)
                 }

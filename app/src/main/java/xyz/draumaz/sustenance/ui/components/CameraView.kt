@@ -333,7 +333,7 @@ private fun GalleryButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 // A dark see-through scrim keeps the white icons readable over any scene.
-private val ScallopScrim = Color.Black.copy(alpha = 0.35f)
+private val ScallopScrim = Color.Black.copy(alpha = 0.52f)
 
 /**
  * A see-through scallop (the 12-sided cookie) over the viewfinder, so the preview stays visible
@@ -355,7 +355,7 @@ private fun ScallopButton(
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         if (pressed) 0.88f else 1f,
-        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        ExpressiveSprings.fastSpatial(),
         label = "scallop_press"
     )
     val shape = MaterialShapes.Cookie12Sided.toShape()

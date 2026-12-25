@@ -2,6 +2,8 @@
 
 package xyz.draumaz.sustenance.ui.dashboard
 
+import xyz.draumaz.sustenance.ui.components.ProgressTile
+import androidx.compose.foundation.layout.BoxWithConstraints
 import android.view.HapticFeedbackConstants
 import android.os.Build
 import androidx.compose.animation.core.VisibilityThreshold
@@ -24,12 +26,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,14 +37,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -69,7 +65,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
@@ -102,7 +97,6 @@ import java.time.format.DateTimeFormatter
 import androidx.compose.ui.platform.LocalConfiguration
 import android.text.format.DateFormat
 import xyz.draumaz.sustenance.data.FastingStretch
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.unit.Velocity
@@ -110,12 +104,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.SizeTransform
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -565,7 +555,6 @@ private fun dayLabel(offset: Int): String {
     return LocalDate.now().minusDays(offset.toLong()).format(formatter)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 /**
  * The section cards' glass: a brighter role at a stronger wash than [GlassDefaults.CardTint].
  * Half of surfaceContainerHigh over the page left a dynamic (Monet) dark section only a few
@@ -592,13 +581,12 @@ private fun MetricSection(
     onManagePermissions: () -> Unit,
     modifier: Modifier = Modifier,
     selectedMetric: Metric? = null,
-    extraContent: (@Composable () -> Unit)? = null,
     bottomContent: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     // Frosted glass on Android 17 QPR2, the navigation pill's material: a wash of the section's
     // usual container colour over a blur of whatever is behind it. The shadow goes, as the
     // pill's does, since it would smudge through a see-through card.
-    val shape = RoundedCornerShape(28.dp)
+    val shape = MaterialTheme.shapes.large
     val container = MaterialTheme.colorScheme.surfaceContainerHigh
     Surface(
         modifier = modifier
@@ -619,43 +607,31 @@ private fun MetricSection(
                 letterSpacing = 1.sp,
                 modifier = Modifier.padding(bottom = 10.dp, start = 8.dp)
             )
-            if (items.isNotEmpty() || extraContent != null) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
-                    maxItemsInEachRow = columns
-                ) {
-                    items.forEach { summary ->
-                        Box(Modifier.weight(1f)) {
-                            MetricCard(
-                                summary = summary,
-                                containerColor = tileContainer(),
-                                selected = summary.metric == selectedMetric,
-                                onClick = {
-                                    if (summary.granted) onOpenMetric(summary.metric) else onManagePermissions()
+            if (items.isNotEmpty()) {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val count = if (maxWidth < 288.dp * LocalDensity.current.fontScale) 1 else columns
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        items.chunked(count).forEach { row ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                row.forEach { summary ->
+                                    MetricCard(
+                                        summary = summary,
+                                        modifier = Modifier.weight(1f),
+                                        containerColor = tileContainer(),
+                                        selected = summary.metric == selectedMetric,
+                                        onClick = {
+                                            if (summary.granted) onOpenMetric(summary.metric) else onManagePermissions()
+                                        },
+                                    )
                                 }
-                            )
-                        }
-                    }
-                    extraContent?.let {
-                        Box(Modifier.weight(1f)) {
-                            it()
-                        }
-                    }
-                    // Fill remaining space in the last row if needed
-                    val totalItems = items.size + (if (extraContent != null) 1 else 0)
-                    val remainder = totalItems % columns
-                    if (remainder != 0) {
-                        repeat(columns - remainder) {
-                            Spacer(Modifier.weight(1f))
+                            }
                         }
                     }
                 }
             }
 
             if (bottomContent != null) {
-                if (items.isNotEmpty() || extraContent != null) {
+                if (items.isNotEmpty()) {
                     Spacer(Modifier.height(7.dp))
                 }
                 Column(
@@ -712,96 +688,22 @@ private fun TimerChip(
     
     val animatedProgress by animateFloatAsState(
         targetValue = if (rawProgress > 0.01f) rawProgress else 0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioLowBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "timer_progress_morph"
+        animationSpec = ExpressiveSprings.defaultSpatial(),
+        label = "timer_progress_morph",
     )
-
-    val hasFill = animatedProgress > 0.05f
     val accent = MaterialTheme.colorScheme.primary
-    val progressColor = accent.copy(alpha = 0.7f)
-    val textShadow = androidx.compose.ui.graphics.Shadow(
-        color = Color.Black.copy(alpha = 0.4f),
-        offset = androidx.compose.ui.geometry.Offset(0f, 1f),
-        blurRadius = 4f
-    )
-
-    Surface(
+    ProgressTile(
+        title = stringResource(R.string.time_since_last_ate),
+        value = formatted,
+        icon = Icons.Rounded.History,
+        shapeKey = "fasting",
+        accent = accent,
+        fill = accent,
+        progress = { animatedProgress },
+        container = tileContainer(),
         onClick = {
             view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             onClick()
         },
-        modifier = Modifier
-            .height(46.dp)
-            .fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = tileContainer(),
-    ) {
-        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))) {
-            if (animatedProgress > 0.001f) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(animatedProgress.coerceIn(0.01f, 1f))
-                        .fillMaxHeight()
-                        .background(progressColor)
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(if (hasFill) Color.Black.copy(alpha = 0.25f) else accent.copy(alpha = 0.2f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.History,
-                        contentDescription = null,
-                        tint = if (hasFill) Color.White else accent,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Column {
-                    Text(
-                        text = stringResource(R.string.time_since_last_ate),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            shadow = if (hasFill) textShadow else null
-                        ),
-                        fontWeight = FontWeight.Medium,
-                        color = if (hasFill) Color.White.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                    AnimatedContent(
-                        targetState = formatted,
-                        transitionSpec = {
-                            (fadeIn(animationSpec = tween(220)) + scaleIn(initialScale = 0.96f))
-                                .togetherWith(fadeOut(animationSpec = tween(160)) + scaleOut(targetScale = 1.04f))
-                                .using(SizeTransform(clip = false))
-                        },
-                        label = "timer_value_morph"
-                    ) { valueText ->
-                        Text(
-                            text = valueText,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                shadow = if (hasFill) textShadow else null
-                            ),
-                            fontWeight = FontWeight.Bold,
-                            color = if (hasFill) Color.White else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-    }
+    )
 }
