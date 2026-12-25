@@ -1,5 +1,6 @@
 package xyz.draumaz.sustenance.ui.components
 
+import androidx.activity.BackEventCompat
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterExitState
@@ -64,6 +65,31 @@ val popExitBack: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTra
     scaleOut(backFloat, targetScale = 0.86f) +
         slideOutHorizontally(backOffset) { it / 4 } +
         fadeOut(backFade)
+}
+
+// Top-level tabs share a plane. Keep Today stationary and let the departing tab
+// fade with a little motion away from the touched edge. Linear timing keeps a
+// partially completed gesture reversible without a separate progress collector.
+private const val TAB_MILLIS = 200
+
+// A short overlap avoids a blank frame when the finger pauses halfway, while
+// keeping the two sets of headings and numbers from competing for the full swipe.
+private const val TAB_FADE_MILLIS = 120
+
+internal fun homeEnter() = fadeIn(
+    tween(TAB_FADE_MILLIS, delayMillis = TAB_MILLIS - TAB_FADE_MILLIS, easing = LinearEasing)
+)
+
+internal fun homeExit(edge: Int? = null): ExitTransition {
+    val fade = fadeOut(tween<Float>(TAB_FADE_MILLIS, easing = LinearEasing))
+    val direction = when (edge) {
+        BackEventCompat.EDGE_LEFT -> 1
+        BackEventCompat.EDGE_RIGHT -> -1
+        else -> return fade
+    }
+    return fade + slideOutHorizontally(tween(TAB_MILLIS, easing = LinearEasing)) {
+        direction * it / 16
+    }
 }
 
 private const val OPEN_MILLIS = 400

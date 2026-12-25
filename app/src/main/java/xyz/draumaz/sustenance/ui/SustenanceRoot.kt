@@ -37,6 +37,9 @@ import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.animation.AnimatedContent
+import androidx.navigation.compose.DefaultNavTransitions
+import xyz.draumaz.sustenance.ui.components.homeEnter
+import xyz.draumaz.sustenance.ui.components.homeExit
 import xyz.draumaz.sustenance.ui.components.ScreenCard
 import xyz.draumaz.sustenance.ui.components.isOpeningCard
 import xyz.draumaz.sustenance.ui.components.pushEnterCard
@@ -838,56 +841,63 @@ private fun MainNav(
             NavHost(
                 navController = navController,
                 startDestination = Dest.TODAY.route,
+                // Navigation seeks these callbacks separately from the ordinary pop specs.
+                predictivePopEnterTransition = { edge ->
+                    if (isReturningHome()) homeEnter()
+                    else DefaultNavTransitions.predictivePopEnterTransition(this, edge)
+                },
+                predictivePopExitTransition = { edge ->
+                    if (isReturningHome()) homeExit(edge)
+                    else DefaultNavTransitions.predictivePopExitTransition(this, edge)
+                },
                 modifier = Modifier.fillMaxSize(),
             ) {
                 composable(
                     Dest.TODAY.route,
                     enterTransition = { fadeIn(tween(200)) },
                     exitTransition = { listExit() },
-                    popEnterTransition = { listPopEnter() },
+                    popEnterTransition = { if (isReturningHome()) homeEnter() else listPopEnter() },
                     popExitTransition = popExitBack,
                 ) {
                   CompositionLocalProvider(
                     LocalFlyInDestination provides this,
                     LocalFlyInOrigin provides Dest.TODAY.route,
                   ) {
-                    ScreenCard {
-                      SplitWithDetail(
-                        split = split,
-                        onTouch = { detailPaneTouched = it },
-                        detail = {
-                            MetricDetailPane(
-                                manager, goalsRepo, settingsRepo, selectedMetric, dashboardDateOffset,
-                                onReLog = { tryOpenLogReview(it) },
-                                onManagePermissions = onManagePermissions,
-                                // The pane follows the dashboard's day, so moving that moves both.
-                                onOpenDay = { requestedDay = it },
-                            )
-                        },
-                      ) {
-                        DashboardScreen(
-                            manager = manager,
-                            goalsRepo = goalsRepo,
-                            settingsRepo = settingsRepo,
-                            granted = granted,
-                            // Stacked, the bar floats over the bottom (detail) pane, not this one.
-                            bottomInset = if (split?.stacked == true) 0.dp else inner.calculateBottomPadding(),
-                            todayClickCount = todayClickCount,
-                            requestedDay = requestedDay,
-                            onRequestedDayHandled = { requestedDay = null },
-                            selectedMetric = selectedMetric.takeIf { split != null },
-                            roomy = split != null,
-                            onOpenMetric = { metric, _ -> openMetric(metric) },
-                            onTimerClick = {
-                                navController.navigate("settings?scrollTo=fasting")
-                            },
-                            onManagePermissions = onManagePermissions,
-                            onDateChanged = { 
-                                dashboardDateOffset = it
-                                bottomBarOffsetHeightPx.floatValue = 0f
-                            }
-                        )
-                      }
+                    SplitWithDetail(
+                      split = split,
+                      onTouch = { detailPaneTouched = it },
+                      detail = {
+                          MetricDetailPane(
+                              manager, goalsRepo, settingsRepo, selectedMetric, dashboardDateOffset,
+                              onReLog = { tryOpenLogReview(it) },
+                              onManagePermissions = onManagePermissions,
+                              // The pane follows the dashboard's day, so moving that moves both.
+                              onOpenDay = { requestedDay = it },
+                          )
+                      },
+                    ) {
+                      DashboardScreen(
+                          manager = manager,
+                          goalsRepo = goalsRepo,
+                          settingsRepo = settingsRepo,
+                          granted = granted,
+                          // Stacked, the bar floats over the bottom (detail) pane, not this one.
+                          bottomInset = if (split?.stacked == true) 0.dp else inner.calculateBottomPadding(),
+                          todayClickCount = todayClickCount,
+                          requestedDay = requestedDay,
+                          onRequestedDayHandled = { requestedDay = null },
+                          selectedMetric = selectedMetric.takeIf { split != null },
+                          roomy = split != null,
+                          onOpenMetric = { metric, _ -> openMetric(metric) },
+                          onTimerClick = {
+                              navController.navigate("settings?scrollTo=fasting")
+                          },
+                          onManagePermissions = onManagePermissions,
+                          onDateChanged = {
+                              dashboardDateOffset = it
+                              bottomBarOffsetHeightPx.floatValue = 0f
+                          }
+                      )
                     }
                   }
                 }
@@ -897,36 +907,34 @@ private fun MainNav(
                     enterTransition = { fadeIn(tween(200)) },
                     exitTransition = { listExit() },
                     popEnterTransition = { listPopEnter() },
-                    popExitTransition = popExitBack,
+                    popExitTransition = { if (isReturningHome()) homeExit() else popExitBack() },
                 ) {
                   CompositionLocalProvider(
                     LocalFlyInDestination provides this,
                     LocalFlyInOrigin provides Dest.INSIGHTS.route,
                   ) {
-                    ScreenCard {
-                      SplitWithDetail(
-                        split = split,
-                        onTouch = { detailPaneTouched = it },
-                        detail = {
-                            MetricDetailPane(
-                                manager, goalsRepo, settingsRepo, selectedMetric, dateOffset = 0,
-                                onReLog = { tryOpenLogReview(it) },
-                                onManagePermissions = onManagePermissions,
-                            )
-                        },
-                      ) {
-                        InsightsScreen(
-                            manager = manager,
-                            goalsRepo = goalsRepo,
-                            settingsRepo = settingsRepo,
-                            bottomInset = if (split?.stacked == true) 0.dp else inner.calculateBottomPadding(),
-                            // Insights always reflects today, so pin the detail view to today
-                            // rather than whichever day the Dashboard was last showing.
-                            onOpenMetric = { metric -> openMetric(metric, offset = 0) },
-                            onBack = { navController.popBackStack() },
-                            selectedMetric = selectedMetric.takeIf { split != null },
-                        )
-                      }
+                    SplitWithDetail(
+                      split = split,
+                      onTouch = { detailPaneTouched = it },
+                      detail = {
+                          MetricDetailPane(
+                              manager, goalsRepo, settingsRepo, selectedMetric, dateOffset = 0,
+                              onReLog = { tryOpenLogReview(it) },
+                              onManagePermissions = onManagePermissions,
+                          )
+                      },
+                    ) {
+                      InsightsScreen(
+                          manager = manager,
+                          goalsRepo = goalsRepo,
+                          settingsRepo = settingsRepo,
+                          bottomInset = if (split?.stacked == true) 0.dp else inner.calculateBottomPadding(),
+                          // Insights always reflects today, so pin the detail view to today
+                          // rather than whichever day the Dashboard was last showing.
+                          onOpenMetric = { metric -> openMetric(metric, offset = 0) },
+                          onBack = { navController.popBackStack() },
+                          selectedMetric = selectedMetric.takeIf { split != null },
+                      )
                     }
                   }
                 }
@@ -941,18 +949,16 @@ private fun MainNav(
                     enterTransition = { fadeIn(tween(200)) },
                     exitTransition = { if (isOpeningCard()) pushExitUnder() else fadeOut(tween(200)) },
                     popEnterTransition = popEnterBack,
-                    popExitTransition = popExitBack,
+                    popExitTransition = { if (isReturningHome()) homeExit() else popExitBack() },
                 ) { entry ->
-                    ScreenCard {
-                        SettingsScreen(
-                            settingsRepo = settingsRepo,
-                            bottomInset = inner.calculateBottomPadding(),
-                            onManagePermissions = onManagePermissions,
-                            onEditGoals = { navController.navigate("goals") },
-                            onBack = { navController.popBackStack() },
-                            scrollTo = entry.arguments?.getString("scrollTo")
-                        )
-                    }
+                    SettingsScreen(
+                        settingsRepo = settingsRepo,
+                        bottomInset = inner.calculateBottomPadding(),
+                        onManagePermissions = onManagePermissions,
+                        onEditGoals = { navController.navigate("goals") },
+                        onBack = { navController.popBackStack() },
+                        scrollTo = entry.arguments?.getString("scrollTo")
+                    )
                 }
 
                 composable(
@@ -1373,6 +1379,12 @@ private const val DetailSwapStiffness = 700f
 /** Fade-through timings (Material's 90 out, then 210 in). */
 private const val DetailFadeOutMillis = 90
 private const val DetailFadeInMillis = 210
+
+private fun androidx.compose.animation.AnimatedContentTransitionScope<androidx.navigation.NavBackStackEntry>.isReturningHome(): Boolean {
+    val from = initialState.destination.route?.substringBefore('?')
+    return targetState.destination.route == Dest.TODAY.route &&
+        (from == Dest.INSIGHTS.route || from == Dest.SETTINGS.route)
+}
 
 /*
  * Today's and Insights' transitions around a metric's detail. On a phone the tapped tile flies
