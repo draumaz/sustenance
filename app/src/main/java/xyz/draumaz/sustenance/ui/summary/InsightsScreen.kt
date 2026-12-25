@@ -474,7 +474,10 @@ private fun InsightCard(
                 }
                 if (editEnabled) {
                     IconButton(
-                        onClick = onEdit,
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                            onEdit()
+                        },
                         modifier = Modifier.clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainerHighest)
                     ) {
                         Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.edit_goal_desc), tint = accent.legibleAgainst(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurface), modifier = Modifier.size(20.dp))
