@@ -118,6 +118,8 @@ class SettingsRepository(private val context: Context) {
     private val fastingGoalHoursOldKey = androidx.datastore.preferences.core.intPreferencesKey("fasting_goal_hours")
     private val fastingNotificationsEnabledKey = booleanPreferencesKey("fasting_notifications_enabled")
     private val lastFastingNotificationTimeKey = androidx.datastore.preferences.core.longPreferencesKey("last_fasting_notification_time")
+    private val caloricBalanceNotificationsEnabledKey = booleanPreferencesKey("caloric_balance_notifications_enabled")
+    private val lastCaloricBalanceNotificationDateKey = stringPreferencesKey("last_caloric_balance_notification_date")
     private val strictFastingEnabledKey = booleanPreferencesKey("strict_fasting_enabled")
     private val strictFastingStartKey = stringPreferencesKey("strict_fasting_start")
     private val strictFastingStopKey = stringPreferencesKey("strict_fasting_stop")
@@ -197,6 +199,14 @@ class SettingsRepository(private val context: Context) {
 
     val lastFastingNotificationTime: Flow<Long> = context.settingsDataStore.data.map { prefs ->
         prefs[lastFastingNotificationTimeKey] ?: 0L
+    }
+
+    val caloricBalanceNotificationsEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[caloricBalanceNotificationsEnabledKey] ?: false
+    }
+
+    val lastCaloricBalanceNotificationDate: Flow<String> = context.settingsDataStore.data.map { prefs ->
+        prefs[lastCaloricBalanceNotificationDateKey] ?: ""
     }
 
     /**
@@ -389,6 +399,7 @@ class SettingsRepository(private val context: Context) {
             put("fast_breaking_calories", prefs[fastBreakingCaloriesKey] ?: 0)
             put("fasting_goal_hours", (prefs[fastingGoalHoursKey] ?: 16f).toDouble())
             put("fasting_notifications_enabled", prefs[fastingNotificationsEnabledKey] ?: false)
+            put("caloric_balance_notifications_enabled", prefs[caloricBalanceNotificationsEnabledKey] ?: false)
             put("strict_fasting_enabled", prefs[strictFastingEnabledKey] ?: false)
             put("strict_fasting_start", prefs[strictFastingStartKey] ?: "")
             put("strict_fasting_stop", prefs[strictFastingStopKey] ?: "")
@@ -435,6 +446,7 @@ class SettingsRepository(private val context: Context) {
                 if (obj.has("fast_breaking_calories")) prefs[fastBreakingCaloriesKey] = obj.optInt("fast_breaking_calories", 0)
                 if (obj.has("fasting_goal_hours")) prefs[fastingGoalHoursKey] = obj.optDouble("fasting_goal_hours", 16.0).toFloat()
                 if (obj.has("fasting_notifications_enabled")) prefs[fastingNotificationsEnabledKey] = obj.optBoolean("fasting_notifications_enabled")
+                if (obj.has("caloric_balance_notifications_enabled")) prefs[caloricBalanceNotificationsEnabledKey] = obj.optBoolean("caloric_balance_notifications_enabled")
                 if (obj.has("strict_fasting_enabled")) prefs[strictFastingEnabledKey] = obj.optBoolean("strict_fasting_enabled")
                 if (obj.has("strict_fasting_start")) prefs[strictFastingStartKey] = obj.optString("strict_fasting_start", "")
                 if (obj.has("strict_fasting_stop")) prefs[strictFastingStopKey] = obj.optString("strict_fasting_stop", "")
@@ -556,6 +568,16 @@ class SettingsRepository(private val context: Context) {
     suspend fun setLastFastingNotificationTime(time: Long) {
         context.settingsDataStore.edit { prefs ->
             prefs[lastFastingNotificationTimeKey] = time
+        }
+    }
+
+    suspend fun setCaloricBalanceNotificationsEnabled(enabled: Boolean) {
+        editSyncable { prefs -> prefs[caloricBalanceNotificationsEnabledKey] = enabled }
+    }
+
+    suspend fun setLastCaloricBalanceNotificationDate(date: String) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[lastCaloricBalanceNotificationDateKey] = date
         }
     }
 

@@ -15,10 +15,12 @@ import xyz.draumaz.sustenance.data.MetricSummary
 import xyz.draumaz.sustenance.data.SettingsRepository
 import xyz.draumaz.sustenance.data.VerificationStatus
 import xyz.draumaz.sustenance.data.WeightUnit
+import xyz.draumaz.sustenance.notifications.CaloricBalanceNotificationScheduler
 import xyz.draumaz.sustenance.notifications.FastingNotificationScheduler
 import xyz.draumaz.sustenance.util.AiProviders
 import xyz.draumaz.sustenance.util.GeminiManager
 import xyz.draumaz.sustenance.widget.WidgetUpdateWorker
+import java.time.LocalDate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,8 +55,17 @@ class DashboardViewModel(
     private val _dateOffset = MutableStateFlow(0)
     val dateOffset = _dateOffset.asStateFlow()
 
+    private data class TodayCaloricBalance(
+        val date: LocalDate,
+        val balance: Float,
+        val food: Float,
+    )
+
     private val _lastLogTime = MutableStateFlow<java.time.Instant?>(settingsRepo.getCachedLastLogTime())
     val lastLogTime = _lastLogTime.asStateFlow()
+
+    // Intentionally not seeded from cache so stale values can never trigger a notification on launch.
+    private val _todayBalance = MutableStateFlow<TodayCaloricBalance?>(null)
 
     val lastLogTimerEnabled = settingsRepo.lastLogTimerEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
@@ -109,6 +120,26 @@ class DashboardViewModel(
                 FastingNotificationScheduler.apply(getApplication(), enabled, lastLog, goal, lastNotified)
             }.collect { }
         }
+        viewModelScope.launch {
+            combine(
+                settingsRepo.caloricBalanceNotificationsEnabled,
+                _todayBalance,
+                goalsRepo.goals,
+                settingsRepo.lastCaloricBalanceNotificationDate
+            ) { enabled, snapshot, goals, lastNotifiedDate ->
+                val today = LocalDate.now()
+                val fresh = snapshot?.takeIf { it.date == today }
+                CaloricBalanceNotificationScheduler.apply(
+                    context = getApplication(),
+                    enabled = enabled,
+                    todayBalance = fresh?.balance,
+                    todayFood = fresh?.food,
+                    balanceGoal = goals[Metric.CALORIC_BALANCE] ?: 0f,
+                    lastNotifiedDate = lastNotifiedDate,
+                    today = today,
+                )
+            }.collect { }
+        }
     }
 
     fun moveBack() {
@@ -148,6 +179,17 @@ class DashboardViewModel(
             val data = dataDeferred.await()
             _summariesMap.value = _summariesMap.value + (offset to data)
             settingsRepo.saveCachedDashboardSummaries(data)
+            val balanceSummary = data.find { it.metric == Metric.CALORIC_BALANCE }
+            val foodSummary = data.find { it.metric == Metric.FOOD }
+            if (balanceSummary?.hasData == true && foodSummary?.hasData == true) {
+                _todayBalance.value = TodayCaloricBalance(
+                    date = LocalDate.now(),
+                    balance = balanceSummary.spark.lastOrNull() ?: 0f,
+                    food = foodSummary.spark.lastOrNull() ?: 0f,
+                )
+            } else if (balanceSummary?.granted == true && foodSummary?.granted == true && foodSummary.hasData == false) {
+                _todayBalance.value = null
+            }
             val lastLog = lastLogDeferred.await()
             _lastLogTime.value = lastLog
             settingsRepo.saveCachedLastLogTime(lastLog)
@@ -296,6 +338,7 @@ class SettingsViewModel(
     val fastBreakingCalories = repository.fastBreakingCalories.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
     val fastingGoalHours = repository.fastingGoalHours.stateIn(viewModelScope, SharingStarted.Eagerly, 16f)
     val fastingNotificationsEnabled = repository.fastingNotificationsEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val caloricBalanceNotificationsEnabled = repository.caloricBalanceNotificationsEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val strictFastingEnabled = repository.strictFastingEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val strictFastingStart = repository.strictFastingStart.stateIn(viewModelScope, SharingStarted.Eagerly, "")
     val strictFastingStop = repository.strictFastingStop.stateIn(viewModelScope, SharingStarted.Eagerly, "")
@@ -402,6 +445,17 @@ class SettingsViewModel(
 
     fun setFastingNotificationsEnabled(enabled: Boolean) {
         viewModelScope.launch { repository.setFastingNotificationsEnabled(enabled) }
+    }
+
+    fun setCaloricBalanceNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setCaloricBalanceNotificationsEnabled(enabled)
+            if (enabled) {
+                WidgetUpdateWorker.enqueue(app)
+            } else {
+                CaloricBalanceNotificationScheduler.cancel(app)
+            }
+        }
     }
 
     fun setStrictFastingEnabled(enabled: Boolean) {

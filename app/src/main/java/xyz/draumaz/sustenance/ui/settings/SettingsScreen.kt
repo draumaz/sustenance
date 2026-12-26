@@ -49,6 +49,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Balance
 import androidx.compose.material.icons.rounded.BurstMode
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.Check
@@ -118,6 +119,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -127,6 +129,7 @@ import androidx.compose.ui.layout.positionInParent
 import kotlin.math.roundToInt
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -134,6 +137,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.text.LinkAnnotation
@@ -165,12 +169,14 @@ import xyz.draumaz.sustenance.data.SettingsRepository
 import xyz.draumaz.sustenance.data.parseDecimal
 import xyz.draumaz.sustenance.data.parseTimeOfDay
 import xyz.draumaz.sustenance.ui.SettingsViewModel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.core.net.toUri
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import xyz.draumaz.sustenance.sync.ServerSyncWorker
 import xyz.draumaz.sustenance.sync.SyncPhase
+import java.text.Collator
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -179,6 +185,12 @@ import java.time.format.FormatStyle
 private const val AUTHOR_URL = "https://github.com/draumaz"
 private const val REPO_URL = "https://github.com/draumaz/sustenance"
 private const val KOFI_URL = "https://ko-fi.com/draumaz"
+
+private data class SettingsSectionEntry(
+    val id: String,
+    val title: String,
+    val content: @Composable () -> Unit,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -195,7 +207,56 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(settingsRepo))
     val dynamicColor by vm.dynamicColor.collectAsStateWithLifecycle()
-    val goalSetupDeferred by settingsRepo.goalSetupDeferred.collectAsStateWithLifecycle(initialValue = false)
+    val goalSetupDeferred by settingsRepo.goalSetupDeferred.collectAsStateWithLifecycle(initialValue = null)
+
+    // The notification settings alone can be on while Android blocks the app's notifications:
+    // settings come back from a backup but runtime grants don't, and the user can turn them off
+    // in system settings. Workers' notify() calls are then dropped silently, so both toggles show
+    // on only when a notification could actually be posted, re-checked on every resume.
+    var notificationsAllowed by remember {
+        mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
+    }
+    LifecycleResumeEffect(Unit) {
+        notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        onPauseOrDispose { }
+    }
+    var pendingNotificationTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        val target = pendingNotificationTarget
+        pendingNotificationTarget = null
+        if (isGranted) {
+            when (target) {
+                "fasting" -> vm.setFastingNotificationsEnabled(true)
+                "caloric_balance" -> vm.setCaloricBalanceNotificationsEnabled(true)
+            }
+        } else {
+            // Android stops showing the prompt after repeated denials and answers
+            // "denied" at once; the app's notification settings are the only way back.
+            context.startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            )
+        }
+    }
+    fun enableNotifications(target: String, onEnable: () -> Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pendingNotificationTarget = target
+            notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            onEnable()
+            // No runtime permission before 13, but the user can still block
+            // the app's notifications in system settings.
+            if (!notificationsAllowed) {
+                context.startActivity(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                )
+            }
+        }
+    }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     val listState = rememberLazyListState()
@@ -209,27 +270,14 @@ fun SettingsScreen(
     val multiColumn = twoColumns || sideBySide != null
     // Where the fasting section starts within its column on a multi-column page; -1 until placed.
     var fastingTop by remember { mutableIntStateOf(-1) }
-
-    LaunchedEffect(scrollTo, goalSetupDeferred, multiColumn, fastingTop) {
-        if (scrollTo != "fasting") return@LaunchedEffect
-        if (multiColumn) {
-            if (fastingTop >= 0) pageScroll.animateScrollTo(fastingTop)
-        } else {
-            // Fasting follows goals and logging, one item lower again while the goal setup
-            // prompt is shown.
-            listState.animateScrollToItem(if (goalSetupDeferred) 3 else 2)
-        }
-        // A scroll from code skips nested scrolling, so the header wouldn't collapse and the rows
-        // above would show through its transparent bar: collapse it as a finger's scroll would.
-        // (The limit stays at -Float.MAX_VALUE until the bar has measured itself.)
-        val bar = scrollBehavior.state
-        if (bar.heightOffsetLimit != -Float.MAX_VALUE) bar.heightOffset = bar.heightOffsetLimit
-    }
+    // Back from Goals composes this entry again during the swipe. Keep the restored scroll
+    // position instead of replaying the original widget or timer request underneath it.
+    var handledScroll by rememberSaveable(scrollTo) { mutableStateOf(false) }
 
     // Each section is its label and card, so the same sections fill one column on a phone or two
     // on a tablet, where a single column would leave a wide window mostly empty margin.
     val goalPrompt: @Composable () -> Unit = {
-        if (goalSetupDeferred) {
+        if (goalSetupDeferred == true) {
             // Highlighted until the user finishes the goal step they skipped during setup.
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -498,65 +546,50 @@ fun SettingsScreen(
                         )
                     }
                 }
-
-                val fastingNotificationsSetting by vm.fastingNotificationsEnabled.collectAsStateWithLifecycle()
-                // The setting alone can be on while Android blocks the app's notifications: settings
-                // come back from a backup but runtime grants don't, and the user can turn them off
-                // in system settings. The worker's notify() is then dropped silently, so the toggle
-                // shows on only when a notification could actually be posted, re-checked on every
-                // resume to catch changes made in system settings.
-                var notificationsAllowed by remember {
-                    mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
-                }
-                LifecycleResumeEffect(Unit) {
-                    notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
-                    onPauseOrDispose { }
-                }
-                val fastingNotificationsEnabled = fastingNotificationsSetting && notificationsAllowed
-                val permissionLauncher = rememberLauncherForActivityResult(
-                    ActivityResultContracts.RequestPermission()
-                ) { isGranted ->
-                    notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
-                    if (isGranted) {
-                        vm.setFastingNotificationsEnabled(true)
-                    } else {
-                        // Android stops showing the prompt after repeated denials and answers
-                        // "denied" at once; the app's notification settings are the only way back.
-                        context.startActivity(
-                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
-
-                ToggleRow(
-                    icon = Icons.Rounded.Notifications,
-                    title = stringResource(R.string.fasting_notifications),
-                    subtitle = stringResource(R.string.fasting_notifications_summary),
-                    checked = fastingNotificationsEnabled,
-                    onToggle = {
-                        if (!fastingNotificationsEnabled) {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                permissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                            } else {
-                                vm.setFastingNotificationsEnabled(true)
-                                // No runtime permission before 13, but the user can still block
-                                // the app's notifications in system settings.
-                                if (!notificationsAllowed) {
-                                    context.startActivity(
-                                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                    )
-                                }
-                            }
-                        } else {
-                            vm.setFastingNotificationsEnabled(false)
-                        }
-                    }
-                )
             }
+        }
+    }
+
+    val notificationsSection: @Composable () -> Unit = {
+        SectionLabel(stringResource(R.string.section_notifications))
+        SettingsCard {
+            val caloricBalanceNotificationsSetting by vm.caloricBalanceNotificationsEnabled.collectAsStateWithLifecycle()
+            val caloricBalanceNotificationsEnabled = caloricBalanceNotificationsSetting && notificationsAllowed
+            ToggleRow(
+                icon = Icons.Rounded.Balance,
+                title = stringResource(R.string.caloric_balance_notifications),
+                subtitle = stringResource(R.string.caloric_balance_notifications_summary),
+                checked = caloricBalanceNotificationsEnabled,
+                onToggle = {
+                    if (!caloricBalanceNotificationsEnabled) {
+                        enableNotifications("caloric_balance") {
+                            vm.setCaloricBalanceNotificationsEnabled(true)
+                        }
+                    } else {
+                        vm.setCaloricBalanceNotificationsEnabled(false)
+                    }
+                }
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
+
+            val fastingNotificationsSetting by vm.fastingNotificationsEnabled.collectAsStateWithLifecycle()
+            val fastingNotificationsEnabled = fastingNotificationsSetting && notificationsAllowed
+            ToggleRow(
+                icon = Icons.Rounded.Notifications,
+                title = stringResource(R.string.fasting_notifications),
+                subtitle = stringResource(R.string.fasting_notifications_summary),
+                checked = fastingNotificationsEnabled,
+                onToggle = {
+                    if (!fastingNotificationsEnabled) {
+                        enableNotifications("fasting") {
+                            vm.setFastingNotificationsEnabled(true)
+                        }
+                    } else {
+                        vm.setFastingNotificationsEnabled(false)
+                    }
+                }
+            )
         }
     }
 
@@ -1284,6 +1317,42 @@ fun SettingsScreen(
         }
     }
 
+    val locale = LocalLocale.current.platformLocale
+    val collator = remember(locale) { Collator.getInstance(locale) }
+    val sortedCategories = listOf(
+        SettingsSectionEntry("app", stringResource(R.string.section_app), appSection),
+        SettingsSectionEntry("fasting", stringResource(R.string.section_fasting), fastingSection),
+        SettingsSectionEntry("ai", stringResource(R.string.section_ai), aiSection),
+        SettingsSectionEntry("goals", stringResource(R.string.section_goals), goalsSection),
+        SettingsSectionEntry("logging", stringResource(R.string.section_logging), loggingSection),
+        SettingsSectionEntry("notifications", stringResource(R.string.section_notifications), notificationsSection),
+        SettingsSectionEntry("sync", stringResource(R.string.section_sync_server), syncSection),
+    ).sortedWith { a, b -> collator.compare(a.title, b.title) }
+    val orderedSections = sortedCategories + SettingsSectionEntry(
+        "about",
+        stringResource(R.string.section_about),
+        aboutSection,
+    )
+    val fastingIndex = sortedCategories.indexOfFirst { it.id == "fasting" }
+
+    LaunchedEffect(scrollTo, goalSetupDeferred, multiColumn, fastingTop, fastingIndex) {
+        if (scrollTo != "fasting" || handledScroll) return@LaunchedEffect
+        val deferred = goalSetupDeferred ?: return@LaunchedEffect
+        if (multiColumn && fastingTop < 0) return@LaunchedEffect
+
+        // Programmatic scrolling skips nested scroll. Collapse the header as soon as it has
+        // measured so its padding doesn't suddenly disappear when the section lands.
+        val bar = scrollBehavior.state
+        bar.heightOffset = snapshotFlow { bar.heightOffsetLimit }.first { it != -Float.MAX_VALUE }
+
+        handledScroll = true
+        if (multiColumn) {
+            pageScroll.animateScrollTo(fastingTop)
+        } else if (fastingIndex >= 0) {
+            listState.animateScrollToItem(fastingIndex + if (deferred) 1 else 0)
+        }
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
@@ -1331,6 +1400,9 @@ fun SettingsScreen(
                 fastingSection()
             }
         }
+        val renderSection: @Composable (SettingsSectionEntry) -> Unit = { entry ->
+            if (entry.id == "fasting") fasting() else entry.content()
+        }
         val pageModifier = Modifier
             .fillMaxSize()
             // Shrink above the keyboard so focused fields can scroll into view (adjustResize).
@@ -1351,10 +1423,8 @@ fun SettingsScreen(
                             .padding(start = PaneMargin + 16.dp, end = 16.dp)
                     ) {
                         goalPrompt()
-                        goalsSection()
-                        // Three columns pair the targets (goals, fasting) and the ways food gets
-                        // in (logging, Gemini); two keep what the app tracks on the left.
-                        if (threeColumns) fasting() else { loggingSection(); fasting() }
+                        val firstColEnd = if (threeColumns) 3 else 4
+                        orderedSections.subList(0, firstColEnd).forEach { renderSection(it) }
                     }
                     Spacer(Modifier.width(sideBySide.gap))
                     Row(
@@ -1365,20 +1435,14 @@ fun SettingsScreen(
                     ) {
                         if (threeColumns) {
                             SettingsColumn(Modifier.weight(1f)) {
-                                loggingSection()
-                                aiSection()
+                                orderedSections.subList(3, 6).forEach { renderSection(it) }
                             }
                             SettingsColumn(Modifier.weight(1f)) {
-                                syncSection()
-                                appSection()
-                                aboutSection()
+                                orderedSections.subList(6, orderedSections.size).forEach { renderSection(it) }
                             }
                         } else {
                             SettingsColumn(Modifier.weight(1f)) {
-                                aiSection()
-                                syncSection()
-                                appSection()
-                                aboutSection()
+                                orderedSections.subList(4, orderedSections.size).forEach { renderSection(it) }
                             }
                         }
                     }
@@ -1392,19 +1456,12 @@ fun SettingsScreen(
                     pageModifier.padding(start = 16.dp + gutter, end = 16.dp + gutter, top = top, bottom = bottom),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    // What the app tracks and how logging behaves on the left; what it's connected
-                    // to and how it looks on the right.
                     SettingsColumn(Modifier.weight(1f)) {
                         goalPrompt()
-                        goalsSection()
-                        loggingSection()
-                        fasting()
+                        orderedSections.subList(0, 4).forEach { renderSection(it) }
                     }
                     SettingsColumn(Modifier.weight(1f)) {
-                        aiSection()
-                        syncSection()
-                        appSection()
-                        aboutSection()
+                        orderedSections.subList(4, orderedSections.size).forEach { renderSection(it) }
                     }
                 }
             }
@@ -1419,14 +1476,10 @@ fun SettingsScreen(
                     contentPadding = PaddingValues(start = 16.dp + gutter, end = 16.dp + gutter, top = top, bottom = bottom),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    if (goalSetupDeferred) item { goalPrompt() }
-                    item { SettingsColumn { goalsSection() } }
-                    item { SettingsColumn { loggingSection() } }
-                    item { SettingsColumn { fastingSection() } }
-                    item { SettingsColumn { aiSection() } }
-                    item { SettingsColumn { syncSection() } }
-                    item { SettingsColumn { appSection() } }
-                    item { SettingsColumn { aboutSection() } }
+                    if (goalSetupDeferred == true) item(key = "goal_prompt") { goalPrompt() }
+                    orderedSections.forEach { entry ->
+                        item(key = entry.id) { SettingsColumn { entry.content() } }
+                    }
                 }
             }
         }

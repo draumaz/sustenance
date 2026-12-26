@@ -8,6 +8,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CancellationException
+import xyz.draumaz.sustenance.notifications.CaloricBalanceNotificationScheduler
 import xyz.draumaz.sustenance.notifications.FastingNotificationScheduler
 import xyz.draumaz.sustenance.wear.WearSync
 
@@ -22,9 +23,10 @@ class WidgetUpdateWorker(
             SustenanceWidget().updateAll(applicationContext)
             // Re-rendering is what moves the fasting widget's fill (its clock ticks by itself).
             FastingWidget().updateAll(applicationContext)
-            // The dashboard's ViewModel isn't alive here, so nothing else keeps fasting
-            // notifications honest with food logged by other apps while we're in the background.
+            // The dashboard's ViewModel isn't alive here, so nothing else keeps goal
+            // notifications honest with Health Connect writes made while we're in the background.
             FastingNotificationScheduler.syncWithHealthConnect(applicationContext)
+            CaloricBalanceNotificationScheduler.syncWithHealthConnect(applicationContext)
             // This worker runs after every dashboard refresh and food log, and every 30 minutes,
             // which is exactly when the watch's copy of today can go stale.
             WearSync.pushToday(applicationContext)

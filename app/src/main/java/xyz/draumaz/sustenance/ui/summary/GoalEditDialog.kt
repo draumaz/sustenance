@@ -45,7 +45,12 @@ fun GoalEditDialog(
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = text,
-                    onValueChange = { text = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                    onValueChange = { input ->
+                        text = input.filterIndexed { index, c ->
+                            c.isDigit() || c == '.' || c == ',' ||
+                                (stat.metric == Metric.CALORIC_BALANCE && c == '-' && index == 0)
+                        }
+                    },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     suffix = { Text(stringResource(stat.metric.unitRes)) },
