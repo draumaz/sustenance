@@ -56,6 +56,20 @@ import xyz.draumaz.sustenance.ui.theme.legibleAgainst
 import kotlin.math.abs
 
 /**
+ * Default 0% baseline for body-weight goal progress when the user hasn't set an explicit
+ * starting weight: the furthest sample on the starting side of [goal] in [history] — highest
+ * weight when losing ([current] > [goal]), lowest weight when gaining ([current] < [goal]).
+ */
+internal fun defaultWeightBaseline(history: List<Float>, current: Float, goal: Float): Float? {
+    if (history.isEmpty() || goal <= 0f) return null
+    return when {
+        current > goal -> history.maxOrNull()
+        current < goal -> history.minOrNull()
+        else -> current
+    }
+}
+
+/**
  * Progress from [start] (0%) toward [goal] (100%) for body weight. Works symmetrically for
  * weight loss (start > goal) and weight gain (start < goal), clamping to [0, 1].
  */

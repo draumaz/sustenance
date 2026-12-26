@@ -130,6 +130,7 @@ import xyz.draumaz.sustenance.util.FoodNutrients
 import xyz.draumaz.sustenance.data.formatNumber
 import xyz.draumaz.sustenance.ui.components.LineChart
 import xyz.draumaz.sustenance.ui.components.ReadableWidth
+import xyz.draumaz.sustenance.ui.components.defaultWeightBaseline
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.text.style.TextOverflow
 import xyz.draumaz.sustenance.ui.components.NutrientIconList
@@ -167,6 +168,7 @@ fun DetailScreen(
     )
     val detail by vm.detail.collectAsStateWithLifecycle()
     val netCarbs by vm.netCarbs.collectAsStateWithLifecycle()
+    val weightGoalStart by vm.weightGoalStart.collectAsStateWithLifecycle()
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     var showGoalDialog by remember { mutableStateOf(false) }
     var recordToDelete by remember { mutableStateOf<RecordRow?>(null) }
@@ -202,6 +204,11 @@ fun DetailScreen(
             else -> currentGoal.toString().removeSuffix(".0")
         }
         var text by remember(currentGoal) { mutableStateOf(initialText) }
+        val initialStartText = weightGoalStart?.takeIf { it > 0f }?.let { start ->
+            val rounded = kotlin.math.round(start * 10f) / 10f
+            if (rounded % 1f == 0f) rounded.toInt().toString() else rounded.toString()
+        }.orEmpty()
+        var startText by remember(weightGoalStart) { mutableStateOf(initialStartText) }
         val unitText = stringResource(detail?.unitRes ?: metric.unitRes)
         val titleText = if (metric == Metric.CALORIC_BALANCE) stringResource(R.string.edit_caloric_balance_offset) else stringResource(R.string.edit_metric_goal, metric.title(netCarbs))
         AlertDialog(
@@ -209,19 +216,58 @@ fun DetailScreen(
             title = { Text(titleText) },
             text = {
                 val labelText = if (metric == Metric.CALORIC_BALANCE) stringResource(R.string.offset_label, unitText) else stringResource(R.string.target_label, unitText)
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = { Text(labelText) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                if (metric == Metric.WEIGHT) {
+                    val autoStart = detail?.points?.takeIf { it.isNotEmpty() }?.let { pts ->
+                        val target = parseDecimal(text)?.toFloat() ?: currentGoal
+                        if (target != null && target > 0f) {
+                            defaultWeightBaseline(pts.map { it.value }, pts.last().value, target)
+                        } else null
+                    }
+                    val startPlaceholder = autoStart?.let {
+                        stringResource(R.string.starting_weight_auto_value, "${Metric.WEIGHT.formatValue(it)} $unitText")
+                    } ?: stringResource(R.string.starting_weight_auto)
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedTextField(
+                            value = text,
+                            onValueChange = { text = it },
+                            label = { Text(labelText) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = startText,
+                            onValueChange = { startText = it },
+                            label = { Text(stringResource(R.string.starting_weight_label, unitText)) },
+                            placeholder = { Text(startPlaceholder) },
+                            supportingText = { Text(stringResource(R.string.starting_weight_hint)) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        label = { Text(labelText) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    if (metric == Metric.WEIGHT && text.isBlank()) {
-                        vm.setGoal(0f)
+                    if (metric == Metric.WEIGHT) {
+                        if (text.isBlank()) {
+                            vm.setWeightGoal(0f, null)
+                        } else {
+                            parseDecimal(text)?.let { target ->
+                                val parsedStart = if (startText.isBlank()) null else parseDecimal(startText)?.toFloat()
+                                vm.setWeightGoal(target.toFloat(), parsedStart)
+                            }
+                        }
                     } else {
                         parseDecimal(text)?.let { vm.setGoal(it.toFloat()) }
                     }
@@ -355,7 +401,7 @@ fun DetailScreen(
                 val listArea = Modifier.padding(top = inner.calculateTopPadding()).fadeTopEdge(EdgeFade)
                 val top = EdgeFade
                 val summary: LazyListScope.() -> Unit = {
-                    item { HeaderCard(d, onEditGoal = { showGoalDialog = true }) }
+                    item { HeaderCard(d, onEditGoal = { showGoalDialog = true }, weightGoalStart = weightGoalStart) }
                     item { ChartCard(d, selectedChartPoint) { selectedChartPoint = it } }
                 }
                 val stats: LazyListScope.() -> Unit = {
@@ -769,7 +815,7 @@ private fun FoodRecordRow(
 }
 
 @Composable
-private fun HeaderCard(d: MetricDetail, onEditGoal: () -> Unit) {
+private fun HeaderCard(d: MetricDetail, onEditGoal: () -> Unit, weightGoalStart: Float? = null) {
     val todayValue = d.points.lastOrNull()?.value ?: 0f
     val goal = d.goal ?: 0f
     val progress = if (goal > 0) (todayValue / goal).coerceIn(0f, 1f) else 0f
@@ -833,8 +879,14 @@ private fun HeaderCard(d: MetricDetail, onEditGoal: () -> Unit) {
                     d.goal?.let {
                         if (d.isGoalEditable) {
                             val label = if (d.metric == Metric.CALORIC_BALANCE) stringResource(R.string.offset_short) else stringResource(R.string.goal_short)
+                            val unit = stringResource(d.unitRes)
+                            val line = if (d.metric == Metric.WEIGHT && weightGoalStart != null && weightGoalStart > 0f) {
+                                "$label: ${d.metric.formatValue(it)} $unit · ${stringResource(R.string.start_short)}: ${d.metric.formatValue(weightGoalStart)} $unit"
+                            } else {
+                                "$label: ${d.metric.formatValue(it)} $unit"
+                            }
                             Text(
-                                "$label: ${d.metric.formatValue(it)} ${stringResource(d.unitRes)}",
+                                line,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.onSurfaceVariant,
                             )

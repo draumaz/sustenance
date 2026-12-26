@@ -240,6 +240,13 @@
     <string name="intake_on_day">Рацион за %s</string>
     <string name="offset_short">Смещение</string>
     <string name="goal_short">Цель</string>
+    <string name="start_short">Старт</string>
+    <string name="starting_weight_label">Начальный вес (%s)</string>
+    <string name="starting_weight_auto">Авто (макс./мин. за 90 дней)</string>
+    <string name="starting_weight_auto_value">Авто (%s)</string>
+    <string name="starting_weight_hint">Оставьте пустым для макс./мин. за 90 дней</string>
+    <string name="goal_setup_starting_weight">Начальный вес · необязательно</string>
+    <string name="goal_blurb_weight_start" formatted="false">Точка отсчёта (0%) для шкалы цели по весу. Оставьте пустым, чтобы считать от максимума или минимума за 90 дней.</string>
     <string name="edit_offset_desc">Изменить смещение</string>
 
     <string name="no_data">Нет данных</string>

@@ -246,6 +246,11 @@ class DetailViewModel(
     /** Net Carb mode, which turns CARBS into carbs minus fiber (title included). */
     val netCarbs = settingsRepo.ketoMode.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    /** Explicit starting weight (in the user's current display unit), or null for auto baseline. */
+    val weightGoalStart = combine(goalsRepo.weightGoalStartKg, settingsRepo.weightUnit) { startKg, unit ->
+        startKg?.let { unit.fromKg(it) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     init {
         viewModelScope.launch {
             combine(goalsRepo.goals, settingsRepo.ketoMode, settingsRepo.weightUnit) { _, _, _ -> }.collect {
@@ -288,19 +293,29 @@ class DetailViewModel(
     }
 
     fun setGoal(value: Float) {
+        if (metric == Metric.WEIGHT) {
+            setWeightGoal(value, null)
+            return
+        }
         viewModelScope.launch {
-            if (metric == Metric.WEIGHT) {
-                if (value <= 0f) {
-                    goalsRepo.setGoal(Metric.WEIGHT, 0f)
-                } else {
-                    val unit = settingsRepo.weightUnit.first()
-                    val storedKg = unit.toKg(value)
-                    val currentKg = _detail.value?.points?.lastOrNull()?.value?.let { unit.toKg(it) }
-                        ?: manager.readLatestWeightKg()
-                    goalsRepo.setGoal(Metric.WEIGHT, storedKg, weightStartKg = currentKg)
-                }
+            goalsRepo.setGoal(metric, value)
+        }
+    }
+
+    fun setWeightGoal(target: Float, start: Float?) {
+        viewModelScope.launch {
+            if (target <= 0f) {
+                goalsRepo.setGoal(Metric.WEIGHT, 0f, weightStartKg = null, updateWeightStart = true)
             } else {
-                goalsRepo.setGoal(metric, value)
+                val unit = settingsRepo.weightUnit.first()
+                val storedTargetKg = unit.toKg(target)
+                val storedStartKg = start?.takeIf { it > 0f }?.let { unit.toKg(it) }
+                goalsRepo.setGoal(
+                    Metric.WEIGHT,
+                    storedTargetKg,
+                    weightStartKg = storedStartKg,
+                    updateWeightStart = true,
+                )
             }
         }
     }

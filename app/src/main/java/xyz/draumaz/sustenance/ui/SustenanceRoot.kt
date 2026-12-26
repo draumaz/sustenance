@@ -311,13 +311,10 @@ fun SustenanceRoot(
             initial = goalsToEdit,
             netCarbMode = settingsRepo.ketoMode.collectAsStateWithLifecycle(initialValue = false).value,
             weightUnit = settingsRepo.weightUnit.collectAsStateWithLifecycle(initialValue = WeightUnit.defaultForRegion()).value,
-            onSave = { values ->
+            initialWeightStartKg = goalsRepo.weightGoalStartKg.collectAsStateWithLifecycle(initialValue = null).value,
+            onSave = { values, startKg ->
                 scope.launch {
-                    val newWeight = values[Metric.WEIGHT] ?: 0f
-                    val needsStart = newWeight > 0f &&
-                        (newWeight != goalsToEdit[Metric.WEIGHT] || goalsRepo.weightGoalStartKg.first() == null)
-                    val startKg = if (needsStart) manager.readLatestWeightKg() else null
-                    goalsRepo.setGoals(values, weightStartKg = startKg)
+                    goalsRepo.setGoals(values, weightStartKg = startKg, updateWeightStart = true)
                     settingsRepo.finishGoalSetup(deferred = false)
                 }
             },
@@ -974,19 +971,17 @@ private fun MainNav(
                 ) {
                     ScreenCard {
                         val goals by goalsRepo.goals.collectAsStateWithLifecycle(initialValue = null)
+                        val weightGoalStartKg by goalsRepo.weightGoalStartKg.collectAsStateWithLifecycle(initialValue = null)
                         goals?.let { initial ->
                             GoalSetupScreen(
                                 initial = initial,
                                 editing = true,
                                 netCarbMode = ketoMode,
                                 weightUnit = weightUnit,
-                                onSave = { values ->
+                                initialWeightStartKg = weightGoalStartKg,
+                                onSave = { values, startKg ->
                                     scope.launch {
-                                        val newWeight = values[Metric.WEIGHT] ?: 0f
-                                        val needsStart = newWeight > 0f &&
-                                            (newWeight != initial[Metric.WEIGHT] || goalsRepo.weightGoalStartKg.first() == null)
-                                        val startKg = if (needsStart) manager.readLatestWeightKg() else null
-                                        goalsRepo.setGoals(values, weightStartKg = startKg)
+                                        goalsRepo.setGoals(values, weightStartKg = startKg, updateWeightStart = true)
                                         // Also clears the "using default targets" prompt if setup was skipped.
                                         settingsRepo.finishGoalSetup(deferred = false)
                                     }

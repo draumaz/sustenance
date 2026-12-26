@@ -36,6 +36,27 @@ class WeightGoalAndChartTest {
     }
 
     @Test
+    fun defaultBaselineUsesPeakForLossAndTroughForGain() {
+        val lossHistory = listOf(115f, 125f, 121f, 117.3f)
+        val lossStart = defaultWeightBaseline(lossHistory, current = 117.3f, goal = 110f)
+        assertEquals(125f, lossStart!!, 0.001f)
+        assertEquals((125f - 117.3f) / (125f - 110f), weightGoalProgress(117.3f, 110f, lossStart), 0.001f)
+
+        val gainHistory = listOf(142f, 138f, 145f, 148f)
+        val gainStart = defaultWeightBaseline(gainHistory, current = 148f, goal = 160f)
+        assertEquals(138f, gainStart!!, 0.001f)
+        assertEquals((138f - 148f) / (138f - 160f), weightGoalProgress(148f, 160f, gainStart), 0.001f)
+
+        val singleSample = defaultWeightBaseline(listOf(117.3f), current = 117.3f, goal = 110f)
+        assertEquals(117.3f, singleSample!!, 0.001f)
+        assertEquals(0f, weightGoalProgress(117.3f, 110f, singleSample), 0.001f)
+
+        val atGoal = defaultWeightBaseline(listOf(125f, 110f), current = 110f, goal = 110f)
+        assertEquals(110f, atGoal!!, 0.001f)
+        assertEquals(1f, weightGoalProgress(110f, 110f, atGoal), 0.001f)
+    }
+
+    @Test
     fun shortSeriesKeepsAllLabels() {
         val labels = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
         assertEquals(listOf(0, 1, 2, 3, 4, 5, 6), selectAxisLabelIndices(labels, widthPx = 280f, minSpacingPx = 52f))

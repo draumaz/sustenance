@@ -422,7 +422,12 @@ class HealthConnectManager(internal val context: Context) {
                     "${metric.formatValue(last.value)} $unit"
                 }
                 val effectiveGoalStart = if (metric == Metric.WEIGHT && goal != null && goal > 0f) {
-                    weightGoalStart?.takeIf { it > 0f } ?: points.firstOrNull()?.value
+                    weightGoalStart?.takeIf { it > 0f }
+                        ?: xyz.draumaz.sustenance.ui.components.defaultWeightBaseline(
+                            points.map { it.value },
+                            last.value,
+                            goal,
+                        )
                 } else null
                 MetricSummary(
                     metric = metric,
@@ -1015,11 +1020,6 @@ class HealthConnectManager(internal val context: Context) {
             if (pts.all { it.value == 0f } && buckets.isEmpty()) emptyList() else pts
         }
     }
-
-    /** Most recent recorded body weight in canonical kg within 90 days, or null if unavailable. */
-    suspend fun readLatestWeightKg(): Float? = runCatchingCancellable {
-        latestSeries(Metric.WEIGHT, days = 90, dateOffset = 0, weightUnit = WeightUnit.KG).lastOrNull()?.value
-    }.getOrNull()
 
     private suspend fun latestSeries(
         metric: Metric,

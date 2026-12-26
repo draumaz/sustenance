@@ -66,18 +66,25 @@ class GoalsRepository(private val context: Context) {
         return readGoalsMap(prefs) to (prefs[updatedAtKey] ?: 0L)
     }
 
-    suspend fun setGoal(metric: Metric, value: Float, weightStartKg: Float? = null) {
+    suspend fun setGoal(
+        metric: Metric,
+        value: Float,
+        weightStartKg: Float? = null,
+        updateWeightStart: Boolean = false,
+    ) {
         context.goalsDataStore.edit { prefs ->
             if (metric == Metric.WEIGHT) {
                 if (value <= 0f) {
                     prefs.remove(key(metric))
                     prefs.remove(weightGoalStartKey)
                 } else {
-                    val goalChanged = prefs[key(metric)] != value
-                    val missingStart = (prefs[weightGoalStartKey] ?: 0f) <= 0f
                     prefs[key(metric)] = value
-                    if ((goalChanged || missingStart) && weightStartKg != null && weightStartKg > 0f) {
-                        prefs[weightGoalStartKey] = weightStartKg
+                    if (updateWeightStart) {
+                        if (weightStartKg != null && weightStartKg > 0f) {
+                            prefs[weightGoalStartKey] = weightStartKg
+                        } else {
+                            prefs.remove(weightGoalStartKey)
+                        }
                     }
                 }
             } else {
@@ -88,7 +95,11 @@ class GoalsRepository(private val context: Context) {
         onLocalGoalsChanged?.invoke()
     }
 
-    suspend fun setGoals(values: Map<Metric, Float>, weightStartKg: Float? = null) {
+    suspend fun setGoals(
+        values: Map<Metric, Float>,
+        weightStartKg: Float? = null,
+        updateWeightStart: Boolean = false,
+    ) {
         context.goalsDataStore.edit { prefs ->
             values.forEach { (metric, value) ->
                 if (metric == Metric.WEIGHT) {
@@ -96,11 +107,13 @@ class GoalsRepository(private val context: Context) {
                         prefs.remove(key(metric))
                         prefs.remove(weightGoalStartKey)
                     } else {
-                        val goalChanged = prefs[key(metric)] != value
-                        val missingStart = (prefs[weightGoalStartKey] ?: 0f) <= 0f
                         prefs[key(metric)] = value
-                        if ((goalChanged || missingStart) && weightStartKg != null && weightStartKg > 0f) {
-                            prefs[weightGoalStartKey] = weightStartKg
+                        if (updateWeightStart) {
+                            if (weightStartKg != null && weightStartKg > 0f) {
+                                prefs[weightGoalStartKey] = weightStartKg
+                            } else {
+                                prefs.remove(weightGoalStartKey)
+                            }
                         }
                     }
                 } else {

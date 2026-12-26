@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -38,8 +39,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -91,11 +95,12 @@ private val blurbs = mapOf(
 @Composable
 fun GoalSetupScreen(
     initial: Map<Metric, Float>,
-    onSave: (Map<Metric, Float>) -> Unit,
+    onSave: (Map<Metric, Float>, Float?) -> Unit,
     onSkip: () -> Unit,
     editing: Boolean = false,
     netCarbMode: Boolean = false,
     weightUnit: WeightUnit = WeightUnit.defaultForRegion(),
+    initialWeightStartKg: Float? = null,
 ) {
     val requiredMetrics = energyMetrics + macroMetrics + microMetrics
     val text = remember(weightUnit) {
@@ -107,11 +112,21 @@ fun GoalSetupScreen(
             }
         }
     }
+    var weightStartText by remember(weightUnit, initialWeightStartKg) {
+        mutableStateOf(
+            initialWeightStartKg?.takeIf { it > 0f }?.let { kg ->
+                val display = (weightUnit.fromKg(kg) * 10f).roundToInt() / 10f
+                display.toInputText()
+            }.orEmpty()
+        )
+    }
     val parsedRequired = requiredMetrics.associateWith { text[it]?.let(::parseDecimal)?.toFloat() }
     val weightText = text[Metric.WEIGHT].orEmpty()
     val parsedWeight = if (weightText.isBlank()) null else parseDecimal(weightText)?.toFloat()?.takeIf { it > 0f }
     val weightValid = weightText.isBlank() || parsedWeight != null
-    val allValid = parsedRequired.values.all { it != null } && weightValid
+    val parsedWeightStart = if (weightStartText.isBlank()) null else parseDecimal(weightStartText)?.toFloat()?.takeIf { it > 0f }
+    val weightStartValid = weightStartText.isBlank() || parsedWeightStart != null
+    val allValid = parsedRequired.values.all { it != null } && weightValid && weightStartValid
 
     // Insets are padded inside the scroll so the list runs under the transparent system bars.
     // The status bar gets an opaque strip on top, though: this screen has no app bar to back it,
@@ -159,14 +174,15 @@ fun GoalSetupScreen(
             GoalSection(R.string.goal_setup_energy, energyMetrics, text, netCarbMode, weightUnit)
             GoalSection(R.string.goal_setup_macros, macroMetrics, text, netCarbMode, weightUnit)
             GoalSection(R.string.goal_setup_micros, microMetrics, text, netCarbMode, weightUnit)
-            GoalSection(R.string.goal_setup_body, bodyMetrics, text, netCarbMode, weightUnit, isLast = true)
+            GoalSection(R.string.goal_setup_body, bodyMetrics, text, netCarbMode, weightUnit, isLast = true, weightStartText = weightStartText, onWeightStartChange = { weightStartText = it })
 
             Spacer(Modifier.height(28.dp))
             Button(
                 onClick = {
                     val toSave = parsedRequired.mapValues { it.value!! }.toMutableMap()
                     toSave[Metric.WEIGHT] = parsedWeight?.let { weightUnit.toKg(it) } ?: 0f
-                    onSave(toSave)
+                    val startKg = if (parsedWeight != null) parsedWeightStart?.let { weightUnit.toKg(it) } else null
+                    onSave(toSave, startKg)
                 },
                 enabled = allValid,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
@@ -197,8 +213,12 @@ private fun GoalSection(
     netCarbMode: Boolean,
     weightUnit: WeightUnit,
     isLast: Boolean = false,
+    weightStartText: String? = null,
+    onWeightStartChange: ((String) -> Unit)? = null,
 ) {
     val focusManager = LocalFocusManager.current
+    val showWeightStartRow = weightStartText != null && onWeightStartChange != null && Metric.WEIGHT in metrics
+    val totalRows = metrics.size + if (showWeightStartRow) 1 else 0
     Spacer(Modifier.height(24.dp))
     Text(
         stringResource(titleRes),
@@ -208,16 +228,16 @@ private fun GoalSection(
         modifier = Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 8.dp),
     )
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        val outer = 24.dp
+        val inner = 6.dp
         metrics.forEachIndexed { i, metric ->
-            val outer = 24.dp
-            val inner = 6.dp
             val shape = RoundedCornerShape(
                 topStart = if (i == 0) outer else inner,
                 topEnd = if (i == 0) outer else inner,
-                bottomStart = if (i == metrics.lastIndex) outer else inner,
-                bottomEnd = if (i == metrics.lastIndex) outer else inner,
+                bottomStart = if (i == totalRows - 1) outer else inner,
+                bottomEnd = if (i == totalRows - 1) outer else inner,
             )
-            val lastField = isLast && i == metrics.lastIndex
+            val lastField = isLast && i == totalRows - 1
             Surface(shape = shape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
                 Column {
                     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -299,6 +319,84 @@ private fun GoalSection(
                             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 18.dp),
                         )
                     }
+                }
+            }
+        }
+        if (showWeightStartRow) {
+            val shape = RoundedCornerShape(
+                topStart = inner,
+                topEnd = inner,
+                bottomStart = outer,
+                bottomEnd = outer,
+            )
+            val startIsError = weightStartText.isNotBlank() &&
+                (parseDecimal(weightStartText)?.let { it > 0.0 } != true)
+            Surface(shape = shape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                Column {
+                    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        val stacked = maxWidth < 300.dp * LocalDensity.current.fontScale
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
+                            maxItemsInEachRow = if (stacked) 1 else 2,
+                        ) {
+                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                val accent = Metric.WEIGHT.harmonizedAccent()
+                                Box(
+                                    Modifier.size(40.dp).clip(CircleShape).background(accent.copy(alpha = 0.2f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Rounded.Flag, null, tint = accent, modifier = Modifier.size(22.dp))
+                                }
+                                Spacer(Modifier.width(16.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        Metric.WEIGHT.title(),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        stringResource(R.string.goal_setup_starting_weight),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            OutlinedTextField(
+                                value = weightStartText,
+                                onValueChange = { input ->
+                                    onWeightStartChange(input.filter { c -> c.isDigit() || c == '.' || c == ',' })
+                                },
+                                singleLine = true,
+                                isError = startIsError,
+                                placeholder = { Text(stringResource(R.string.starting_weight_auto), maxLines = 1) },
+                                shape = MaterialTheme.shapes.large,
+                                textStyle = MaterialTheme.typography.titleMedium.copy(textAlign = TextAlign.End),
+                                suffix = { Text(stringResource(weightUnit.unitRes)) },
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Decimal,
+                                    imeAction = if (isLast) ImeAction.Done else ImeAction.Next,
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                                    onDone = { focusManager.clearFocus() },
+                                ),
+                                modifier = if (stacked) Modifier.fillMaxWidth() else Modifier.width(132.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        stringResource(R.string.goal_blurb_weight_start).withBoldAmounts(),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontFamily = GoogleSansFlexRoundedFontFamily,
+                            fontWeight = FontWeight.Normal,
+                            fontFeatureSettings = null,
+                            lineHeight = 22.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 18.dp),
+                    )
                 }
             }
         }
