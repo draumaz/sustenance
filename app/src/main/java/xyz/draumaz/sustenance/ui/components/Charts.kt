@@ -59,8 +59,46 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import xyz.draumaz.sustenance.R
+
+/**
+ * Picks X-axis label indices that fit within [widthPx] without overlapping. Short daily series
+ * (<= 7 points) keep every day; longer series (e.g. 90-day weight history) pick evenly spaced
+ * indices including the first and last point so labels stay legible, dropping consecutive
+ * duplicate labels (such as multiple weigh-ins on the same day).
+ */
+internal fun selectAxisLabelIndices(
+    labels: List<String>,
+    widthPx: Float,
+    minSpacingPx: Float,
+): List<Int> {
+    if (labels.size <= 1) return labels.indices.toList()
+    val raw = if (labels.size <= 7) {
+        labels.indices.toList()
+    } else {
+        val maxLabels = if (minSpacingPx > 0f) {
+            (floor(widthPx / minSpacingPx).toInt() + 1).coerceAtLeast(2)
+        } else {
+            labels.size
+        }
+        val count = minOf(labels.size, maxLabels)
+        (0 until count).map { k ->
+            ((k.toFloat() / (count - 1)) * labels.lastIndex).roundToInt()
+        }.distinct()
+    }
+    // Drop consecutive duplicate labels (keeping the last index if a duplicate collides with it).
+    val deduped = mutableListOf<Int>()
+    for (idx in raw) {
+        if (deduped.isNotEmpty() && labels[deduped.last()] == labels[idx]) {
+            if (idx == labels.lastIndex) deduped[deduped.lastIndex] = idx
+        } else {
+            deduped += idx
+        }
+    }
+    return deduped
+}
 
 /** Smooth-ish line chart with min/max guide labels for sampled metrics. */
 @Composable
@@ -362,7 +400,7 @@ fun LineChart(
                                         .format(p.time)
                                 }
                                 Text(
-                                    text = if (p.label == dateText) dateText else "${p.label}, $dateText",
+                                    text = if (p.label == dateText || p.label.contains('/')) dateText else "${p.label}, $dateText",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontWeight = FontWeight.Bold
@@ -449,11 +487,8 @@ fun LineChart(
                     }
             )
 
-            val labelIndices = if (points.size <= 8) {
-                points.indices.toList()
-            } else {
-                points.indices.filter { it % 2 == 0 || it == points.size - 1 }
-            }
+            val minSpacingPx = with(LocalDensity.current) { 52.dp.toPx() }
+            val labelIndices = selectAxisLabelIndices(points.map { it.label }, width, minSpacingPx)
 
             labelIndices.forEach { index ->
                 val p = points[index]

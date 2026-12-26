@@ -37,6 +37,7 @@ object GoalCatalog {
 class GoalsRepository(private val context: Context) {
 
     private fun key(metric: Metric) = floatPreferencesKey("goal_${metric.key}")
+    private val weightGoalStartKey = floatPreferencesKey("goal_weight_start")
     private val updatedAtKey = longPreferencesKey("goals_updated_at")
 
     /** Invoked after a local user edit so the sync worker can push updated goals. */
@@ -55,15 +56,30 @@ class GoalsRepository(private val context: Context) {
 
     val goals: Flow<Map<Metric, Float>> = context.goalsDataStore.data.map(::readGoalsMap)
 
+    /** Starting body weight (canonical kg) recorded when the current weight goal was set. */
+    val weightGoalStartKg: Flow<Float?> = context.goalsDataStore.data.map { prefs ->
+        prefs[weightGoalStartKey]?.takeIf { it > 0f }
+    }
+
     suspend fun goalsSnapshot(): Pair<Map<Metric, Float>, Long> {
         val prefs = context.goalsDataStore.data.first()
         return readGoalsMap(prefs) to (prefs[updatedAtKey] ?: 0L)
     }
 
-    suspend fun setGoal(metric: Metric, value: Float) {
+    suspend fun setGoal(metric: Metric, value: Float, weightStartKg: Float? = null) {
         context.goalsDataStore.edit { prefs ->
-            if (metric == Metric.WEIGHT && value <= 0f) {
-                prefs.remove(key(metric))
+            if (metric == Metric.WEIGHT) {
+                if (value <= 0f) {
+                    prefs.remove(key(metric))
+                    prefs.remove(weightGoalStartKey)
+                } else {
+                    val goalChanged = prefs[key(metric)] != value
+                    val missingStart = (prefs[weightGoalStartKey] ?: 0f) <= 0f
+                    prefs[key(metric)] = value
+                    if ((goalChanged || missingStart) && weightStartKg != null && weightStartKg > 0f) {
+                        prefs[weightGoalStartKey] = weightStartKg
+                    }
+                }
             } else {
                 prefs[key(metric)] = value
             }
@@ -72,11 +88,21 @@ class GoalsRepository(private val context: Context) {
         onLocalGoalsChanged?.invoke()
     }
 
-    suspend fun setGoals(values: Map<Metric, Float>) {
+    suspend fun setGoals(values: Map<Metric, Float>, weightStartKg: Float? = null) {
         context.goalsDataStore.edit { prefs ->
             values.forEach { (metric, value) ->
-                if (metric == Metric.WEIGHT && value <= 0f) {
-                    prefs.remove(key(metric))
+                if (metric == Metric.WEIGHT) {
+                    if (value <= 0f) {
+                        prefs.remove(key(metric))
+                        prefs.remove(weightGoalStartKey)
+                    } else {
+                        val goalChanged = prefs[key(metric)] != value
+                        val missingStart = (prefs[weightGoalStartKey] ?: 0f) <= 0f
+                        prefs[key(metric)] = value
+                        if ((goalChanged || missingStart) && weightStartKg != null && weightStartKg > 0f) {
+                            prefs[weightGoalStartKey] = weightStartKg
+                        }
+                    }
                 } else {
                     prefs[key(metric)] = value
                 }
@@ -106,8 +132,14 @@ class GoalsRepository(private val context: Context) {
             val localUpdated = prefs[updatedAtKey] ?: 0L
             if (force || updatedAtEpochMs >= localUpdated) {
                 values.forEach { (metric, value) ->
-                    if (metric == Metric.WEIGHT && value <= 0f) {
-                        prefs.remove(key(metric))
+                    if (metric == Metric.WEIGHT) {
+                        if (value <= 0f) {
+                            prefs.remove(key(metric))
+                            prefs.remove(weightGoalStartKey)
+                        } else {
+                            if (prefs[key(metric)] != value) prefs.remove(weightGoalStartKey)
+                            prefs[key(metric)] = value
+                        }
                     } else {
                         prefs[key(metric)] = value
                     }

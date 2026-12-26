@@ -53,6 +53,20 @@ import xyz.draumaz.sustenance.ui.theme.contrast
 import xyz.draumaz.sustenance.ui.theme.harmonizedAccent
 import xyz.draumaz.sustenance.ui.theme.harmonizedWithMonet
 import xyz.draumaz.sustenance.ui.theme.legibleAgainst
+import kotlin.math.abs
+
+/**
+ * Progress from [start] (0%) toward [goal] (100%) for body weight. Works symmetrically for
+ * weight loss (start > goal) and weight gain (start < goal), clamping to [0, 1].
+ */
+internal fun weightGoalProgress(current: Float, goal: Float, start: Float?): Float {
+    if (current <= 0f || goal <= 0f) return 0f
+    if (abs(current - goal) < 0.05f) return 1f
+    val baseline = start?.takeIf { it > 0f } ?: return 0f
+    val totalDelta = baseline - goal
+    if (abs(totalDelta) < 0.05f) return 0f
+    return ((baseline - current) / totalDelta).coerceIn(0f, 1f)
+}
 
 @Composable
 fun MetricCard(
@@ -74,9 +88,9 @@ fun MetricCard(
     val showProgress = goal != null && !locked && (!isWeight || (goal > 0f && summary.hasData))
     val progress = if (showProgress) {
         when {
-            // Weight approaches its target from either direction (losing or gaining), filling to
-            // 100% as current weight reaches the goal without flipping red while above target.
-            isWeight && today > 0f && goal > 0f -> (minOf(today, goal) / maxOf(today, goal)).coerceIn(0f, 1f)
+            // Weight approaches its target from the starting weight (0%) to the goal (100%),
+            // working for both loss and gain without flipping red while above target.
+            isWeight && today > 0f && goal > 0f -> weightGoalProgress(today, goal, summary.goalStart)
             goal > 0f -> (today / goal).coerceIn(0f, 1f)
             else -> 0f
         }

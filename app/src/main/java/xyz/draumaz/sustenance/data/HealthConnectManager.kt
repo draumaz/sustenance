@@ -64,6 +64,7 @@ class HealthConnectManager(internal val context: Context) {
     private val zone: ZoneId get() = ZoneId.systemDefault()
     private val dowFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE")
     private val dayFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d")
+    private val shortDateFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("M/d")
     // Follows the device's 12/24-hour setting, like the dashboard's fasting timer.
     private val timeFmt: DateTimeFormatter
         get() = DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(context)) "H:mm" else "h:mm a")
@@ -261,7 +262,9 @@ class HealthConnectManager(internal val context: Context) {
         isKeto: Boolean = false,
         dateOffset: Int = 0,
         weightUnit: WeightUnit = WeightUnit.defaultForRegion(),
+        weightGoalStartKg: Float? = null,
     ): List<MetricSummary> = coroutineScope {
+        val weightGoalStart = weightGoalStartKg?.let { weightUnit.fromKg(it) }
         val granted = runCatchingCancellable { grantedPermissions() }.getOrDefault(emptySet())
         val deferredSummaries = Metric.entries.map { metric ->
             async {
@@ -270,7 +273,7 @@ class HealthConnectManager(internal val context: Context) {
                 if (!has) {
                     MetricSummary(metric, "-", null, hasData = false, granted = false, goal = goal)
                 } else {
-                    runCatchingCancellable { summarize(metric, goal, dateOffset, weightUnit) }
+                    runCatchingCancellable { summarize(metric, goal, dateOffset, weightUnit, weightGoalStart) }
                         .getOrElse { e ->
                             // Lock the tile only when the permission is verifiably gone right now;
                             // anything else (IPC hiccup, one failed record type) stays "no data"
@@ -352,6 +355,7 @@ class HealthConnectManager(internal val context: Context) {
         goal: Float?,
         dateOffset: Int,
         weightUnit: WeightUnit = WeightUnit.defaultForRegion(),
+        weightGoalStart: Float? = null,
     ): MetricSummary {
         val unit = unitFor(metric, weightUnit)
         return when (metric.kind) {
@@ -417,6 +421,9 @@ class HealthConnectManager(internal val context: Context) {
                 } else {
                     "${metric.formatValue(last.value)} $unit"
                 }
+                val effectiveGoalStart = if (metric == Metric.WEIGHT && goal != null && goal > 0f) {
+                    weightGoalStart?.takeIf { it > 0f } ?: points.firstOrNull()?.value
+                } else null
                 MetricSummary(
                     metric = metric,
                     value = valueStr,
@@ -425,6 +432,7 @@ class HealthConnectManager(internal val context: Context) {
                     granted = true,
                     spark = spark,
                     goal = goal,
+                    goalStart = effectiveGoalStart,
                 )
             }
         }
@@ -1008,6 +1016,11 @@ class HealthConnectManager(internal val context: Context) {
         }
     }
 
+    /** Most recent recorded body weight in canonical kg within 90 days, or null if unavailable. */
+    suspend fun readLatestWeightKg(): Float? = runCatchingCancellable {
+        latestSeries(Metric.WEIGHT, days = 90, dateOffset = 0, weightUnit = WeightUnit.KG).lastOrNull()?.value
+    }.getOrNull()
+
     private suspend fun latestSeries(
         metric: Metric,
         days: Int,
@@ -1021,7 +1034,7 @@ class HealthConnectManager(internal val context: Context) {
         return records.mapNotNull { r ->
             val t = recordTime(r) ?: return@mapNotNull null
             val v = latestValue(metric, r, weightUnit) ?: return@mapNotNull null
-            SeriesPoint(t, v, dayFmt.format(t.atZone(zone)))
+            SeriesPoint(t, v, shortDateFmt.format(t.atZone(zone)))
         }.sortedBy { it.time }
     }
 

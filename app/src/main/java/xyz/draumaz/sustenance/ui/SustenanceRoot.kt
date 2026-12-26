@@ -313,7 +313,11 @@ fun SustenanceRoot(
             weightUnit = settingsRepo.weightUnit.collectAsStateWithLifecycle(initialValue = WeightUnit.defaultForRegion()).value,
             onSave = { values ->
                 scope.launch {
-                    goalsRepo.setGoals(values)
+                    val newWeight = values[Metric.WEIGHT] ?: 0f
+                    val needsStart = newWeight > 0f &&
+                        (newWeight != goalsToEdit[Metric.WEIGHT] || goalsRepo.weightGoalStartKg.first() == null)
+                    val startKg = if (needsStart) manager.readLatestWeightKg() else null
+                    goalsRepo.setGoals(values, weightStartKg = startKg)
                     settingsRepo.finishGoalSetup(deferred = false)
                 }
             },
@@ -978,7 +982,11 @@ private fun MainNav(
                                 weightUnit = weightUnit,
                                 onSave = { values ->
                                     scope.launch {
-                                        goalsRepo.setGoals(values)
+                                        val newWeight = values[Metric.WEIGHT] ?: 0f
+                                        val needsStart = newWeight > 0f &&
+                                            (newWeight != initial[Metric.WEIGHT] || goalsRepo.weightGoalStartKg.first() == null)
+                                        val startKg = if (needsStart) manager.readLatestWeightKg() else null
+                                        goalsRepo.setGoals(values, weightStartKg = startKg)
                                         // Also clears the "using default targets" prompt if setup was skipped.
                                         settingsRepo.finishGoalSetup(deferred = false)
                                     }

@@ -84,7 +84,7 @@ class DashboardViewModel(
 
     init {
         viewModelScope.launch {
-            combine(goalsRepo.goals, settingsRepo.ketoMode, settingsRepo.weightUnit) { goals, isKeto, _ ->
+            combine(goalsRepo.goals, goalsRepo.weightGoalStartKg, settingsRepo.ketoMode, settingsRepo.weightUnit) { goals, _, isKeto, _ ->
                 goals to isKeto
             }.collect { (goals, isKeto) ->
                 if (_summariesMap.value[0]?.all { it.value == "-" } == true) {
@@ -167,12 +167,13 @@ class DashboardViewModel(
 
     private suspend fun fetchForOffset(offset: Int) = coroutineScope {
         val goals = goalsRepo.goals.first()
+        val weightGoalStartKg = goalsRepo.weightGoalStartKg.first()
         val isKeto = settingsRepo.ketoMode.first()
         val weightUnit = settingsRepo.weightUnit.first()
         
         val foodGoal = manager.foodGoalForBalance(goals[Metric.CALORIC_BALANCE] ?: 0f, offset)
         val finalGoals = if (foodGoal != null) goals + (Metric.FOOD to foodGoal) else goals
-        val dataDeferred = async { manager.readDashboard(finalGoals, isKeto, offset, weightUnit) }
+        val dataDeferred = async { manager.readDashboard(finalGoals, isKeto, offset, weightUnit, weightGoalStartKg) }
         val threshold = settingsRepo.fastBreakingCalories.first().toDouble()
         if (offset == 0) {
             val lastLogDeferred = async { manager.readLastFoodLogTime(threshold) }
@@ -288,12 +289,19 @@ class DetailViewModel(
 
     fun setGoal(value: Float) {
         viewModelScope.launch {
-            val stored = if (metric == Metric.WEIGHT && value > 0f) {
-                settingsRepo.weightUnit.first().toKg(value)
+            if (metric == Metric.WEIGHT) {
+                if (value <= 0f) {
+                    goalsRepo.setGoal(Metric.WEIGHT, 0f)
+                } else {
+                    val unit = settingsRepo.weightUnit.first()
+                    val storedKg = unit.toKg(value)
+                    val currentKg = _detail.value?.points?.lastOrNull()?.value?.let { unit.toKg(it) }
+                        ?: manager.readLatestWeightKg()
+                    goalsRepo.setGoal(Metric.WEIGHT, storedKg, weightStartKg = currentKg)
+                }
             } else {
-                value
+                goalsRepo.setGoal(metric, value)
             }
-            goalsRepo.setGoal(metric, stored)
         }
     }
 

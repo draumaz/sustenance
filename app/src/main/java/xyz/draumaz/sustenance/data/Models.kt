@@ -24,6 +24,7 @@ data class MetricSummary(
     val spark: List<Float> = emptyList(),
     val goal: Float? = null,
     val titleOverride: String? = null,
+    val goalStart: Float? = null,
 )
 
 fun summariesToJson(summaries: List<MetricSummary>): String {
@@ -40,6 +41,7 @@ fun summariesToJson(summaries: List<MetricSummary>): String {
         obj.put("spark", sparkArray)
         if (s.goal != null) obj.put("goal", s.goal.toDouble())
         if (s.titleOverride != null) obj.put("titleOverride", s.titleOverride)
+        if (s.goalStart != null) obj.put("goalStart", s.goalStart.toDouble())
         array.put(obj)
     }
     return array.toString()
@@ -64,6 +66,7 @@ fun summariesFromJson(jsonStr: String): List<MetricSummary>? {
             }
             val goal = if (obj.has("goal") && !obj.isNull("goal")) obj.getDouble("goal").toFloat() else null
             val titleOverride = if (obj.has("titleOverride") && !obj.isNull("titleOverride")) obj.getString("titleOverride") else null
+            val goalStart = if (obj.has("goalStart") && !obj.isNull("goalStart")) obj.getDouble("goalStart").toFloat() else null
             list.add(
                 MetricSummary(
                     metric = metric,
@@ -73,7 +76,8 @@ fun summariesFromJson(jsonStr: String): List<MetricSummary>? {
                     granted = granted,
                     spark = spark,
                     goal = goal,
-                    titleOverride = titleOverride
+                    titleOverride = titleOverride,
+                    goalStart = goalStart,
                 )
             )
         }
