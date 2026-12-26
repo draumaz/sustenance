@@ -1,6 +1,14 @@
 package xyz.draumaz.sustenance.wear.ui
 
 import android.text.format.DateUtils
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -45,6 +53,11 @@ import java.text.NumberFormat
 
 /** The phone widget's over-limit red, so "over" reads the same on both devices. */
 private val OverLimit = Color(0xFFAB6161)
+
+/** Mirrors the phone app's M3 Expressive motion tokens (`ExpressiveSprings`). */
+private fun <T> defaultSpatial() = spring<T>(dampingRatio = 0.8f, stiffness = 380f)
+private fun <T> defaultEffects() = spring<T>(dampingRatio = 1f, stiffness = 1600f)
+private fun <T> fastEffects() = spring<T>(dampingRatio = 1f, stiffness = 3800f)
 
 /**
  * A request to bring one metric's row into view. Identity matters: each tap is a new request.
@@ -130,6 +143,18 @@ fun DashboardScreen(focus: MetricFocus? = null, onFocusHandled: () -> Unit = {})
 private fun MetricRow(metric: WearMetric) {
     val accent = Color(metric.accent)
     val goal = metric.goal
+    val displayText = if (metric.granted) metric.display else stringResource(R.string.no_access)
+    val targetProgress = metric.progress.coerceIn(0f, 1f)
+    val animatedProgress by animateFloatAsState(
+        targetValue = targetProgress,
+        animationSpec = defaultSpatial(),
+        label = "wear_metric_progress",
+    )
+    val animatedColor by animateColorAsState(
+        targetValue = if (metric.isOverLimit) OverLimit else accent,
+        animationSpec = defaultEffects(),
+        label = "wear_metric_color",
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -147,18 +172,27 @@ private fun MetricRow(metric: WearMetric) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Text(
-            text = if (metric.granted) metric.display else stringResource(R.string.no_access),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
+        AnimatedContent(
+            targetState = displayText,
+            transitionSpec = {
+                (fadeIn(defaultEffects()) togetherWith fadeOut(fastEffects()))
+                    .using(SizeTransform { _, _ -> defaultSpatial() })
+            },
+            label = "wear_metric_value",
+        ) { current ->
+            Text(
+                text = current,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
         if (goal != null && goal > 0f) {
             Spacer(Modifier.height(6.dp))
             LinearProgressIndicator(
-                progress = { metric.progress.coerceIn(0f, 1f) },
+                progress = { animatedProgress },
                 modifier = Modifier.fillMaxWidth(),
                 colors = ProgressIndicatorDefaults.colors(
-                    indicatorColor = if (metric.isOverLimit) OverLimit else accent,
+                    indicatorColor = animatedColor,
                 ),
             )
             Spacer(Modifier.height(4.dp))

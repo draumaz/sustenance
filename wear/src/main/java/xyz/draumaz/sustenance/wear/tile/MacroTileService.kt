@@ -1,12 +1,16 @@
 package xyz.draumaz.sustenance.wear.tile
 
 import android.content.Context
+import androidx.core.content.edit
 import androidx.wear.protolayout.ActionBuilders
 import androidx.wear.protolayout.ColorBuilders.argb
 import androidx.wear.protolayout.DeviceParametersBuilders.DeviceParameters
+import androidx.wear.protolayout.DimensionBuilders
 import androidx.wear.protolayout.DimensionBuilders.dp
 import androidx.wear.protolayout.DimensionBuilders.expand
 import androidx.wear.protolayout.DimensionBuilders.weight
+import androidx.wear.protolayout.expression.AnimationParameterBuilders
+import androidx.wear.protolayout.expression.DynamicBuilders.DynamicFloat
 import androidx.wear.protolayout.LayoutElementBuilders
 import androidx.wear.protolayout.LayoutElementBuilders.Box
 import androidx.wear.protolayout.LayoutElementBuilders.Column
@@ -38,8 +42,22 @@ import xyz.draumaz.sustenance.wear.data.WearMetric
 import java.time.Duration
 import java.time.LocalDate
 import java.time.ZonedDateTime
+import kotlin.math.abs
 
 private const val RESOURCES_VERSION = "1"
+private const val PREFS_NAME = "sustenance_wear_tile_progress"
+private const val PREF_DATE = "date"
+
+/** Overshoot curve matching the phone app's M3 Expressive spatial spring (damping 0.8, stiffness 380). */
+private val TILE_SPRING_SPEC: AnimationParameterBuilders.AnimationSpec =
+    AnimationParameterBuilders.AnimationSpec.Builder()
+        .setAnimationParameters(
+            AnimationParameterBuilders.AnimationParameters.Builder()
+                .setDurationMillis(500L)
+                .setEasing(AnimationParameterBuilders.Easing.cubicBezier(0.34f, 1.35f, 0.64f, 1.0f))
+                .build(),
+        )
+        .build()
 
 /** The phone widget's six, in the same order and with the same emoji. */
 private val TILE_METRICS = listOf(
@@ -66,7 +84,8 @@ class MacroTileService : TileService() {
         requestParams: RequestBuilders.TileRequest,
     ): ListenableFuture<TileBuilders.Tile> = scope.future {
         val metrics = DashboardStore.load(this@MacroTileService)?.current().orEmpty()
-        val layout = tileLayout(this@MacroTileService, requestParams.deviceConfiguration, metrics)
+        val previousProgress = readAndUpdatePreviousProgress(this@MacroTileService, metrics)
+        val layout = tileLayout(this@MacroTileService, requestParams.deviceConfiguration, metrics, previousProgress)
         TileBuilders.Tile.Builder()
             .setResourcesVersion(RESOURCES_VERSION)
             .setTileTimeline(TimelineBuilders.Timeline.fromLayoutElement(layout))
@@ -93,15 +112,61 @@ private fun millisUntilMidnight(): Long {
     return Duration.between(now, midnight).toMillis().coerceAtLeast(60_000L) + 1_000L
 }
 
+/**
+ * Returns each metric's previous rendered fill [0, 1] and records the current fill so the next
+ * tile push animates from old → new. Very first render uses the current fill (no fake jump);
+ * rolling over past midnight animates from the prior day's fill back down toward 0.
+ */
+private fun readAndUpdatePreviousProgress(
+    context: Context,
+    metrics: List<WearMetric>,
+): Map<String, Float> {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val today = LocalDate.now().toString()
+    val savedDate = prefs.getString(PREF_DATE, null)
+
+    val current = TILE_METRICS.associate { (key, _) ->
+        key to (metrics.firstOrNull { it.key == key }?.progress?.coerceIn(0f, 1f) ?: 0f)
+    }
+
+    val previous = when (savedDate) {
+        null -> current
+        today -> current.mapValues { (key, nowVal) -> prefs.getFloat("progress_$key", nowVal) }
+        else -> current.mapValues { (key, _) -> prefs.getFloat("progress_$key", 0f) }
+    }
+
+    prefs.edit {
+        putString(PREF_DATE, today)
+        current.forEach { (key, value) -> putFloat("progress_$key", value) }
+    }
+    return previous
+}
+
 private fun tileLayout(
     context: Context,
     device: DeviceParameters,
     metrics: List<WearMetric>,
+    previousProgress: Map<String, Float>,
 ): LayoutElement = materialScope(context, device) {
+    val schema = device.rendererSchemaVersion
+    val canAnimateWidth = schema.major > 1 || (schema.major == 1 && schema.minor >= 200)
+    // Matches primaryLayout's defaultPrimaryLayoutMarginsWithTitleWithoutBottomSlot (10% each side)
+    // minus the 4dp gap between the two columns.
+    val cellWidthDp = ((device.screenWidthDp * 0.80f) - 4f) / 2f
+
     primaryLayout(
         titleSlot = { text(context.getString(R.string.today).layoutString) },
         mainSlot = {
-            val cells = TILE_METRICS.map { (key, emoji) -> cell(key, emoji, metrics.firstOrNull { it.key == key }) }
+            val cells = TILE_METRICS.map { (key, emoji) ->
+                cell(
+                    key = key,
+                    emoji = emoji,
+                    metric = metrics.firstOrNull { it.key == key },
+                    prevProgress = previousProgress[key] ?: 0f,
+                    cellWidthDp = cellWidthDp,
+                    canAnimateWidth = canAnimateWidth,
+                )
+            }
             grid(cells.chunked(2))
         },
         onClick = openAppClickable(context),
@@ -123,8 +188,16 @@ private fun grid(rows: List<List<LayoutElement>>): LayoutElement {
 }
 
 /** One macro: a rounded cell whose left part fills with the metric's accent up to the goal. */
-private fun MaterialScope.cell(key: String, emoji: String, metric: WearMetric?): LayoutElement {
+private fun MaterialScope.cell(
+    key: String,
+    emoji: String,
+    metric: WearMetric?,
+    prevProgress: Float,
+    cellWidthDp: Float,
+    canAnimateWidth: Boolean,
+): LayoutElement {
     val progress = metric?.progress?.coerceIn(0f, 1f) ?: 0f
+    val prev = prevProgress.coerceIn(0f, 1f)
     val fillColor = if (metric?.isOverLimit == true) OVER_LIMIT else metric?.accent ?: 0
     val cellShape = ModifiersBuilders.Corner.Builder().setRadius(dp(12f)).build()
 
@@ -145,7 +218,40 @@ private fun MaterialScope.cell(key: String, emoji: String, metric: WearMetric?):
                 .build(),
         )
 
-    if (progress > 0f) {
+    val shouldAnimate = canAnimateWidth && cellWidthDp > 0f && abs(progress - prev) > 0.005f
+    if (shouldAnimate) {
+        val fromDp = prev * cellWidthDp
+        val toDp = progress * cellWidthDp
+        val raw = DynamicFloat.animate(fromDp, toDp, TILE_SPRING_SPEC)
+        // Clamp overshoot so a bounce at 0% or 100% never pokes past the cell edge.
+        val upperClamped = DynamicFloat.onCondition(raw.gt(cellWidthDp)).use(cellWidthDp).elseUse(raw)
+        val clamped = DynamicFloat.onCondition(upperClamped.lt(0f)).use(0f).elseUse(upperClamped)
+        box.addContent(
+            Spacer.Builder()
+                .setWidth(
+                    DimensionBuilders.DpProp.Builder(toDp)
+                        .setDynamicValue(clamped)
+                        .build(),
+                )
+                .setLayoutConstraintsForDynamicWidth(
+                    DimensionBuilders.HorizontalLayoutConstraint.Builder(cellWidthDp)
+                        .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_START)
+                        .build(),
+                )
+                .setHeight(expand())
+                .setModifiers(
+                    ModifiersBuilders.Modifiers.Builder()
+                        .setBackground(
+                            ModifiersBuilders.Background.Builder()
+                                .setColor(argb(withAlpha(fillColor, 0.5f)))
+                                .setCorner(cellShape)
+                                .build(),
+                        )
+                        .build(),
+                )
+                .build(),
+        )
+    } else if (progress > 0f) {
         // A Row split by weights draws the fill without knowing the cell's width in dp.
         val fill = Row.Builder().setWidth(expand()).setHeight(expand())
             .addContent(
