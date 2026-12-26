@@ -241,7 +241,6 @@
     <string name="start_short">Start</string>
     <string name="starting_weight_label">Starting weight (%s)</string>
     <string name="starting_weight_auto">Auto (90-day high/low)</string>
-    <string name="starting_weight_auto_value">Auto (%s)</string>
     <string name="starting_weight_hint">Leave blank to use your 90-day high or low</string>
     <string name="goal_setup_starting_weight">Starting weight · optional</string>
     <string name="goal_blurb_weight_start" formatted="false">Where your weight goal bar starts at 0%. Leave blank to measure automatically from your 90-day high or low.</string>

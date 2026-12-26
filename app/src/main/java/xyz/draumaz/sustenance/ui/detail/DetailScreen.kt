@@ -144,6 +144,11 @@ private val TwoColumnMinWidth = 900.dp
 /** Two columns stop growing here, so neither runs much wider than the single column's cap. */
 private val TwoColumnMaxWidth = 1440.dp
 
+private fun formatEditableWeight(value: Float): String {
+    val rounded = kotlin.math.round(value * 10f) / 10f
+    return if (rounded % 1f == 0f) rounded.toInt().toString() else rounded.toString()
+}
+
 @Composable
 fun DetailScreen(
     manager: HealthConnectManager,
@@ -197,18 +202,12 @@ fun DetailScreen(
         val currentGoal = detail?.goal
         val initialText = when {
             currentGoal == null -> ""
-            metric == Metric.WEIGHT -> {
-                val rounded = kotlin.math.round(currentGoal * 10f) / 10f
-                if (rounded % 1f == 0f) rounded.toInt().toString() else rounded.toString()
-            }
+            metric == Metric.WEIGHT -> formatEditableWeight(currentGoal)
             else -> currentGoal.toString().removeSuffix(".0")
         }
         var text by remember(currentGoal) { mutableStateOf(initialText) }
-        val initialStartText = weightGoalStart?.takeIf { it > 0f }?.let { start ->
-            val rounded = kotlin.math.round(start * 10f) / 10f
-            if (rounded % 1f == 0f) rounded.toInt().toString() else rounded.toString()
-        }.orEmpty()
-        var startText by remember(weightGoalStart) { mutableStateOf(initialStartText) }
+        val initialStartText = weightGoalStart?.takeIf { it > 0f }?.let(::formatEditableWeight).orEmpty()
+        var editedStartText by remember(weightGoalStart) { mutableStateOf<String?>(null) }
         val unitText = stringResource(detail?.unitRes ?: metric.unitRes)
         val titleText = if (metric == Metric.CALORIC_BALANCE) stringResource(R.string.edit_caloric_balance_offset) else stringResource(R.string.edit_metric_goal, metric.title(netCarbs))
         AlertDialog(
@@ -223,9 +222,9 @@ fun DetailScreen(
                             defaultWeightBaseline(pts.map { it.value }, pts.last().value, target)
                         } else null
                     }
-                    val startPlaceholder = autoStart?.let {
-                        stringResource(R.string.starting_weight_auto_value, "${Metric.WEIGHT.formatValue(it)} $unitText")
-                    } ?: stringResource(R.string.starting_weight_auto)
+                    val autoStartText = autoStart?.let(::formatEditableWeight).orEmpty()
+                    val displayedStartText = editedStartText ?: initialStartText.ifEmpty { autoStartText }
+                    val startPlaceholder = autoStartText.ifEmpty { stringResource(R.string.starting_weight_auto) }
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedTextField(
                             value = text,
@@ -236,8 +235,8 @@ fun DetailScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
                         OutlinedTextField(
-                            value = startText,
-                            onValueChange = { startText = it },
+                            value = displayedStartText,
+                            onValueChange = { editedStartText = it },
                             label = { Text(stringResource(R.string.starting_weight_label, unitText)) },
                             placeholder = { Text(startPlaceholder) },
                             supportingText = { Text(stringResource(R.string.starting_weight_hint)) },
@@ -264,8 +263,11 @@ fun DetailScreen(
                             vm.setWeightGoal(0f, null)
                         } else {
                             parseDecimal(text)?.let { target ->
-                                val parsedStart = if (startText.isBlank()) null else parseDecimal(startText)?.toFloat()
-                                vm.setWeightGoal(target.toFloat(), parsedStart)
+                                val startToSave = when (val edited = editedStartText) {
+                                    null -> weightGoalStart
+                                    else -> if (edited.isBlank()) null else parseDecimal(edited)?.toFloat()
+                                }
+                                vm.setWeightGoal(target.toFloat(), startToSave)
                             }
                         }
                     } else {

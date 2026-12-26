@@ -123,6 +123,7 @@ fun LineChart(
         return
     }
     val selectedInk = MaterialTheme.colorScheme.onSurface
+    val guideInk = MaterialTheme.colorScheme.onSurfaceVariant
     val values = points.map { it.value }
     val minVal = values.min()
     val maxVal = values.max()
@@ -152,6 +153,8 @@ fun LineChart(
             val labelWidthPx = with(density) { labelWidth.toPx() }
             val chartWidth = width - labelWidthPx
             val stepX = chartWidth / (points.size - 1)
+            val minSpacingPx = with(density) { 52.dp.toPx() }
+            val labelIndices = selectAxisLabelIndices(points.map { it.label }, chartWidth, minSpacingPx)
             val range = (max - min).takeIf { it > 0f } ?: 1f
 
             val peakColor = Color(0xFFAB6161) // Red for peak
@@ -251,6 +254,23 @@ fun LineChart(
                 }
                 fill.lineTo(size.width, size.height); fill.close()
                 drawPath(fill, Brush.verticalGradient(listOf(color.copy(alpha = 0.3f), Color.Transparent)))
+
+                // Vertical dashed guides rising from each shown X-axis date mark to its point.
+                val guideDash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f)
+                labelIndices.forEach { i ->
+                    if (i == selectedIndex) return@forEach
+                    val x = i * stepX
+                    val y = size.height - (((points[i].value - min) / range) * size.height * 0.8f) - (size.height * 0.1f)
+                    val guideColor = if (i == points.lastIndex) color.copy(alpha = 0.35f) else guideInk.copy(alpha = 0.25f)
+                    drawLine(
+                        color = guideColor,
+                        start = Offset(x, size.height),
+                        end = Offset(x, y),
+                        strokeWidth = 1.dp.toPx(),
+                        pathEffect = guideDash,
+                    )
+                }
+
                 drawPath(line, color, style = Stroke(width = 8f, cap = StrokeCap.Round, join = StrokeJoin.Round))
 
                 // Goal line
@@ -421,7 +441,7 @@ fun LineChart(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(6.dp))
         BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
