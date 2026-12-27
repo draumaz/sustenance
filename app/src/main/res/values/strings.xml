@@ -81,6 +81,8 @@
     <string name="summary_title">Insights</string>
     <string name="insight_over_goal">Over your goal. %1$s added the most: %2$s.</string>
     <string name="insight_good_job">Within your goal today.</string>
+    <string name="insights_generate_today">Generate AI summary for today</string>
+    <string name="insights_generate_yesterday">Generate AI summary for yesterday</string>
     <string name="insights_summary_title">Your day so far</string>
     <string name="insights_summary_loading">Writing your summary…</string>
     <string name="insights_summary_failed">Couldn\'t write today\'s summary. Tap to try again.</string>

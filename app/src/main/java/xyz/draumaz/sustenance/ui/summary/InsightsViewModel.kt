@@ -14,19 +14,17 @@ import xyz.draumaz.sustenance.data.SettingsRepository
 import xyz.draumaz.sustenance.data.WeeklyStat
 import xyz.draumaz.sustenance.data.formatValue
 import xyz.draumaz.sustenance.util.AiAnalyzers
+import xyz.draumaz.sustenance.util.AiProviders
 import xyz.draumaz.sustenance.util.GeminiErrorKind
 import xyz.draumaz.sustenance.util.GeminiQuotaException
 import xyz.draumaz.sustenance.util.ProviderQuotaException
 import xyz.draumaz.sustenance.util.geminiErrorKind
 import xyz.draumaz.sustenance.util.runCatchingCancellable
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapConcat
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
 import java.util.Locale
 import java.time.LocalDate
-import kotlinx.coroutines.CancellationException
 import androidx.health.connect.client.records.NutritionRecord
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -62,14 +60,19 @@ class InsightsViewModel(
     private val yesterdaySoFar = MutableStateFlow<Map<Metric, Float>>(emptyMap())
     /** The Net Carb mode [series] was read in, so the stats never mix one mode's carbs with the other's title. */
     private val seriesNetCarbs = MutableStateFlow(false)
-    private val todayLogs = MutableStateFlow<List<NutritionRecord>>(emptyList())
-    /** Only read while nothing is logged today: the AI summary looks back at yesterday then. */
-    private val yesterdayLogs = MutableStateFlow<List<NutritionRecord>>(emptyList())
+    private data class NutritionDay(
+        val date: LocalDate,
+        val today: List<NutritionRecord>,
+        val yesterday: List<NutritionRecord>,
+    )
+    // Null until the read completes, or if access to nutrition has been revoked.
+    private val nutrition = MutableStateFlow<NutritionDay?>(null)
 
     private val _refreshing = MutableStateFlow(value = false)
     val refreshing = _refreshing.asStateFlow()
 
-    val state = combine(series, seriesNetCarbs, todayLogs, goalsRepo.goals, yesterdaySoFar) { seriesByMetric, netCarbs, logs, goals, soFar ->
+    val state = combine(series, seriesNetCarbs, nutrition, goalsRepo.goals, yesterdaySoFar) { seriesByMetric, netCarbs, day, goals, soFar ->
+        val logs = day?.today.orEmpty()
         if (seriesByMetric == null) {
             InsightsState(loading = true)
         } else {
@@ -150,25 +153,35 @@ class InsightsViewModel(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InsightsState())
 
-    private val _summary = MutableStateFlow<DaySummaryState>(DaySummaryState.Hidden)
-    val summary = _summary.asStateFlow()
-
-    /** Bumped by [retrySummary]; failures aren't cached, so this re-runs the same report. */
-    private val summaryRetries = MutableStateFlow(0)
+    private val cache = DaySummaryCache(manager.context)
+    private var refreshDate = LocalDate.now()
+    private val result = MutableStateFlow<DaySummaryState?>(null)
 
     /** Provider, key and model when AI features are on with a key set; null hides the summary. */
-    private val aiConfig: Flow<AiConfig?> = settings.aiProvider.flatMapConcat { providerId ->
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val aiConfig = settings.aiProvider.flatMapLatest { providerId ->
         // The key and model flows belong to the selected provider, so they're re-collected
         // whenever the user switches provider in Settings.
         combine(settings.apiKeyEnabled, settings.apiKeyFor(providerId), settings.modelFor(providerId)) {
-                enabled, key, model ->
-            if (enabled && key.isNotBlank() && model.isNotBlank()) {
+            enabled, key, model ->
+            val supported = AiProviders.ALL.any { it.id == providerId }
+            if (supported && enabled && key.isNotBlank() && model.isNotBlank()) {
                 AiConfig(providerId, key.trim(), model.trim())
             } else null
         }
-    }.distinctUntilChanged()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private data class AiConfig(val providerId: String, val key: String, val model: String)
+
+    // Refreshes can change button availability. Only generateSummary sends a report.
+    val summary = combine(state, nutrition, aiConfig, result) { stats, day, config, current ->
+        when {
+            config == null || day == null || day.date != LocalDate.now() -> DaySummaryState.Hidden
+            current is DaySummaryState.Ready -> current
+            stats.loading || (day.today.isEmpty() && day.yesterday.isEmpty()) -> DaySummaryState.Hidden
+            else -> current ?: DaySummaryState.Available(yesterday = day.today.isEmpty())
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DaySummaryState.Hidden)
 
     init {
         // The first value loads the screen; a later one is Net Carb mode toggled in Settings
@@ -176,60 +189,47 @@ class InsightsViewModel(
         viewModelScope.launch {
             settings.ketoMode.distinctUntilChanged().collect { refresh(showIndicator = false) }
         }
-        viewModelScope.launch {
-            combine(state, todayLogs, yesterdayLogs, aiConfig, summaryRetries) { s, today, yesterday, g, _ ->
-                SummaryInput(s, today, yesterday, g)
-            }.collectLatest(::updateSummary)
-        }
     }
 
-    private data class SummaryInput(
-        val state: InsightsState,
-        val todayLogs: List<NutritionRecord>,
-        val yesterdayLogs: List<NutritionRecord>,
-        val aiConfig: AiConfig?,
-    )
-
-    private suspend fun updateSummary(input: SummaryInput) {
-        val (s, todayLogs, yesterdayLogs, config) = input
-        val analyzer = config?.let { AiAnalyzers.forProvider(it.providerId, it.key, it.model) }
-        if (config == null || analyzer == null) { _summary.value = DaySummaryState.Hidden; return }
-        // Show the spinner card before the stats arrive, so it's never inserted above cards that
-        // are already on screen (LazyColumn keeps the old first item put, pushing the new card
-        // off the top). If nothing turns out to be logged, it's removed below, which is harmless.
-        if (s.loading) { _summary.value = DaySummaryState.Loading(); return }
-        val deficitGoal = goalsRepo.goals.first()[Metric.CALORIC_BALANCE] ?: 0f
-        // Until today's first log there's nothing to say about today, so look back at yesterday
-        // (a finished day, which is when tips for the next day are most useful).
-        val yesterday = todayLogs.isEmpty()
-        val report = if (yesterday) {
-            buildDayReport(yesterdayFacts(s.stats, deficitGoal), yesterdayLogs, deficitGoal > 0f, yesterday = true, netCarbs = s.netCarbs)
-        } else {
-            buildDayReport(todayFacts(s.stats), todayLogs, deficitGoal > 0f, yesterday = false, netCarbs = s.netCarbs)
-        } ?: run { _summary.value = DaySummaryState.Hidden; return }
-        val model = config.model
-        val language = manager.context.resources.configuration.locales[0].getDisplayLanguage(Locale.ENGLISH)
-        DaySummaryCache.lookup(report, model, language, System.currentTimeMillis())?.let {
-            _summary.value = DaySummaryState.Ready(it, yesterday)
+    fun generateSummary() {
+        val day = nutrition.value ?: return
+        if (day.date != LocalDate.now()) {
+            refresh(showIndicator = false)
             return
         }
-        _summary.value = DaySummaryState.Loading(yesterday)
-        // A refresh sets the series and today's logs one after the other; wait for both so one
-        // refresh costs one request, not two (collectLatest cancels this on the next emission).
-        delay(SUMMARY_DEBOUNCE)
-        val now = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm", Locale.US))
-        analyzer
-            .summarizeDay(
-                if (yesterday) report.report else "Local time now: $now (the day may not be over).\n\n${report.report}",
-                language,
-                finishedDay = yesterday,
-            )
-            .onSuccess { summary ->
-                DaySummaryCache.store(report, model, language, summary, System.currentTimeMillis())
-                _summary.value = DaySummaryState.Ready(summary, yesterday)
+        if (result.value is DaySummaryState.Loading || result.value is DaySummaryState.Ready) return
+        val config = aiConfig.value ?: return
+        val stats = state.value
+        if (stats.loading) return
+        val yesterday = day.today.isEmpty()
+        val logs = if (yesterday) day.yesterday else day.today
+        if (logs.isEmpty()) return
+
+        val loading = DaySummaryState.Loading(yesterday)
+        result.value = loading
+        viewModelScope.launch {
+            val response = runCatchingCancellable {
+                cache.generate(day.date, yesterday) {
+                    val deficit = goalsRepo.goals.first()[Metric.CALORIC_BALANCE] ?: 0f
+                    val facts = if (yesterday) yesterdayFacts(stats.stats, deficit) else todayFacts(stats.stats)
+                    val report = checkNotNull(buildDayReport(facts, logs, deficit > 0f, yesterday, stats.netCarbs))
+                    val language = manager.context.resources.configuration.locales[0].getDisplayLanguage(Locale.ENGLISH)
+                    val now = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm", Locale.US))
+                    val analyzer = checkNotNull(AiAnalyzers.forProvider(config.providerId, config.key, config.model))
+                    analyzer.summarizeDay(
+                        if (yesterday) report else "Local time now: $now (the day may not be over).\n\n$report",
+                        language,
+                        finishedDay = yesterday,
+                    ).getOrThrow()
+                }
             }
-            .onFailure { error ->
-                _summary.value = DaySummaryState.Failed(
+            if (result.value !== loading) return@launch
+            if (day.date != LocalDate.now()) {
+                refresh(showIndicator = false)
+                return@launch
+            }
+            result.value = response.getOrElse { error ->
+                DaySummaryState.Failed(
                     when {
                         error is GeminiQuotaException -> R.string.gemini_quota_reached
                         error is ProviderQuotaException -> R.string.provider_quota_reached
@@ -238,11 +238,17 @@ class InsightsViewModel(
                     }
                 )
             }
+        }
     }
 
-    fun retrySummary() { summaryRetries.value++ }
-
     fun refresh(showIndicator: Boolean = true) {
+        val date = LocalDate.now()
+        if (refreshDate != date) {
+            refreshDate = date
+            nutrition.value = null
+            result.value = null
+        }
+        if (result.value !is DaySummaryState.Ready) cache.lookup()?.let { result.value = it }
         viewModelScope.launch {
             if (showIndicator) _refreshing.value = true
             val granted = runCatchingCancellable { manager.grantedPermissions() }.getOrDefault(emptySet())
@@ -257,21 +263,15 @@ class InsightsViewModel(
                 }
                 seriesJob.awaitAll().toMap() to soFarJob.awaitAll().filterNotNull().toMap()
             }
-            // Logs before the series: the first state with stats then already has today's food,
-            // so the AI summary card doesn't blink out and back in on the first load.
-            if (granted.contains(manager.permissionFor(Metric.FOOD))) {
+            val day = if (manager.permissionFor(Metric.FOOD) in granted) {
                 val today = runCatchingCancellable { manager.readTodayNutrition() }.getOrDefault(emptyList())
-                if (today.isEmpty()) {
-                    yesterdayLogs.value = try {
-                        manager.readNutritionOn(LocalDate.now().minusDays(1))
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        emptyList()
-                    }
-                }
-                todayLogs.value = today
-            }
+                val yesterday = if (today.isEmpty()) {
+                    runCatchingCancellable { manager.readNutritionOn(date.minusDays(1)) }.getOrDefault(emptyList())
+                } else emptyList()
+                NutritionDay(date, today, yesterday)
+            } else null
+            if (date != refreshDate) return@launch
+            nutrition.value = day
             seriesNetCarbs.value = netCarbs
             yesterdaySoFar.value = soFarMap
             series.value = seriesMap
@@ -286,8 +286,6 @@ class InsightsViewModel(
     }
 
     companion object {
-        private val SUMMARY_DEBOUNCE = 1_000.milliseconds
-
         /** A log's carbs, net of its fiber in Net Carb mode, to match the carb stat. */
         private fun carbsOf(log: NutritionRecord, netCarbs: Boolean): Double {
             val carbs = log.totalCarbohydrate?.inGrams ?: 0.0

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.rounded.TrendingDown
 import androidx.compose.material.icons.automirrored.rounded.TrendingFlat
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,6 +97,10 @@ import xyz.draumaz.sustenance.ui.theme.harmonizedWithMonet
 import xyz.draumaz.sustenance.data.WeeklyStat
 import xyz.draumaz.sustenance.data.formatValue
 import xyz.draumaz.sustenance.ui.components.GoalRing
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.time.Duration
+import java.time.ZonedDateTime
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -114,7 +120,7 @@ fun InsightsScreen(
     val summary by vm.summary.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val summaryVisible = summary != DaySummaryState.Hidden
-    // The ViewModel shows the card (spinning) before the stats load, but if it does arrive later
+    // When the button or saved summary arrives after the stats
     // (e.g. the first food of the day is logged while Insights is open), LazyColumn keeps the old
     // first card in place and the new one lands above the top edge. If the user was at the top,
     // the old first card is now item 1 at offset 0: scroll back up to reveal the summary.
@@ -145,9 +151,18 @@ fun InsightsScreen(
         }
     }
 
-    LifecycleResumeEffect(Unit) {
-        vm.refresh(showIndicator = false)
-        onPauseOrDispose { }
+    val scope = rememberCoroutineScope()
+    LifecycleResumeEffect(vm) {
+        // Also expire the writeup if Insights stays open through local midnight.
+        val dailyRefresh = scope.launch {
+            while (true) {
+                vm.refresh(showIndicator = false)
+                val now = ZonedDateTime.now()
+                val midnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
+                delay(Duration.between(now, midnight).toMillis().coerceAtLeast(1))
+            }
+        }
+        onPauseOrDispose { dailyRefresh.cancel() }
     }
 
     Scaffold(
@@ -211,7 +226,7 @@ fun InsightsScreen(
                     item(key = "ai_summary") {
                         DaySummaryCard(
                             state = summary,
-                            onRetry = vm::retrySummary,
+                            onGenerate = vm::generateSummary,
                             modifier = Modifier.animateItem(),
                         )
                     }
@@ -251,15 +266,31 @@ fun InsightsScreen(
 
 /**
  * The summary sizes to its own headline so a long stat title never adds empty space.
- * Shows a spinner until Gemini answers, and a tap retries if it couldn't.
+ * A tap requests the summary or retries a failed request. A saved card only expands or collapses.
  */
 @Composable
 private fun DaySummaryCard(
     state: DaySummaryState,
-    onRetry: () -> Unit,
+    onGenerate: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
+    if (state is DaySummaryState.Available) {
+        Button(
+            onClick = {
+                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                onGenerate()
+            },
+            modifier = modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        ) {
+            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.size(10.dp))
+            val label = if (state.yesterday) R.string.insights_generate_yesterday else R.string.insights_generate_today
+            Text(stringResource(label))
+        }
+        return
+    }
     var expanded by rememberSaveable { mutableStateOf(false) }
     val ready = state is DaySummaryState.Ready
     val yesterday = (state as? DaySummaryState.Ready)?.yesterday ?: (state as? DaySummaryState.Loading)?.yesterday ?: false
@@ -267,7 +298,7 @@ private fun DaySummaryCard(
     Card(
         onClick = {
             view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            if (ready) expanded = !expanded else onRetry()
+            if (ready) expanded = !expanded else onGenerate()
         },
         enabled = ready || state is DaySummaryState.Failed,
         modifier = modifier
@@ -316,7 +347,7 @@ private fun DaySummaryCard(
                 }
                 is DaySummaryState.Ready -> SummaryBody(state.summary, expanded = open, yesterday = state.yesterday)
                 is DaySummaryState.Failed -> Text(stringResource(state.messageRes), style = summaryBodyStyle())
-                DaySummaryState.Hidden -> Unit
+                DaySummaryState.Hidden, is DaySummaryState.Available -> Unit
             }
         }
     }

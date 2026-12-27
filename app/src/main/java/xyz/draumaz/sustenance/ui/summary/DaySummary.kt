@@ -1,33 +1,34 @@
 package xyz.draumaz.sustenance.ui.summary
 
+import android.content.Context
 import androidx.annotation.StringRes
+import androidx.core.content.edit
 import androidx.health.connect.client.records.NutritionRecord
-import xyz.draumaz.sustenance.data.Metric
-import xyz.draumaz.sustenance.data.WeeklyStat
-import xyz.draumaz.sustenance.util.DaySummaryText
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import xyz.draumaz.sustenance.data.Metric
+import xyz.draumaz.sustenance.data.WeeklyStat
+import xyz.draumaz.sustenance.util.DaySummaryText
+import xyz.draumaz.sustenance.util.FoodPrompts
 
-/** The Gemini-written summary card at the top of Insights. */
+/** The AI summary card at the top of Insights. */
 sealed interface DaySummaryState {
     /** AI features are off, or nothing is logged yet, so there's no card at all. */
     data object Hidden : DaySummaryState
-    /** [yesterday]: see [Ready]. Before the stats load it's unknown, so today is assumed. */
-    data class Loading(val yesterday: Boolean = false) : DaySummaryState
+    data class Available(val yesterday: Boolean) : DaySummaryState
+    data class Loading(val yesterday: Boolean) : DaySummaryState
     /** [yesterday] when nothing is logged today yet, so the card looks back at yesterday instead. */
     data class Ready(val summary: DaySummaryText, val yesterday: Boolean) : DaySummaryState
     data class Failed(@param:StringRes val messageRes: Int) : DaySummaryState
 }
-
-/**
- * The facts Gemini summarises. [report] is the full prompt input; [materialKey] covers only what
- * should change the summary's content (food logs, goals, and which goals are over or short).
- */
-internal data class DayReport(val report: String, val materialKey: String)
 
 /** One goal's total and target for the day being summarised. */
 internal data class GoalFact(val metric: Metric, val value: Float, val goal: Float)
@@ -44,22 +45,21 @@ internal fun buildDayReport(
     yesterday: Boolean,
     /** Net Carb mode: the carb fact (value and goal) counts carbs minus fiber. */
     netCarbs: Boolean = false,
-): DayReport? {
+): String? {
     if (logs.isEmpty()) return null
     val day = if (yesterday) "yesterday" else "today"
     val goalLines = mutableListOf<String>()
-    val statuses = mutableListOf<String>()
     for (stat in facts) {
         if (stat.goal <= 0f) continue
         val unit = unitFor(stat.metric)
         val value = stat.value
         val goal = stat.goal
-        val (line, status) = when (stat.metric) {
+        val line = when (stat.metric) {
             Metric.CALORIC_BALANCE -> {
                 // Positive is a deficit (burned more than eaten); the goal is the deficit to reach.
                 val today = if (value >= 0f) "deficit of ${num(value)} $unit" else "surplus of ${num(abs(value))} $unit"
                 val status = if (value >= goal) "reached" else "short by ${num(goal - value)} $unit"
-                "Calorie deficit (calories burned minus eaten), a target to reach: $day a $today, goal a deficit of ${num(goal)} $unit. Status: $status." to status.substringBefore(" by")
+                "Calorie deficit (calories burned minus eaten), a target to reach: $day a $today, goal a deficit of ${num(goal)} $unit. Status: $status."
             }
             else -> {
                 val target = stat.metric.moreIsBetter
@@ -73,11 +73,10 @@ internal fun buildDayReport(
                 val goalNote = if (stat.metric == Metric.FOOD && deficitGoal) {
                     " (set from calories burned minus the deficit goal, so it rises as they move)"
                 } else ""
-                "${labelFor(stat.metric, netCarbs)}, $kind: $day ${num(value)} $unit, goal ${num(goal)} $unit$goalNote. Status: $status." to status.substringBefore(" by")
+                "${labelFor(stat.metric, netCarbs)}, $kind: $day ${num(value)} $unit, goal ${num(goal)} $unit$goalNote. Status: $status."
             }
         }
         goalLines += "- $line"
-        statuses += "${stat.metric.key}=$status"
     }
 
     val zone = ZoneId.systemDefault()
@@ -96,17 +95,13 @@ internal fun buildDayReport(
         "- ${time.format(log.startTime.atZone(zone))} ${log.name ?: "Unnamed food"}: ${parts.joinToString()}"
     }
 
-    val report = buildString {
+    return buildString {
         appendLine("Goals:")
         goalLines.forEach(::appendLine)
         appendLine()
         appendLine("Food logged $day:")
         foodLines.forEach(::appendLine)
     }.trim()
-    val logKey = logs.sortedBy { it.startTime }.joinToString("|") {
-        "${it.startTime.toEpochMilli()}:${it.name}:${it.energy?.inKilocalories}"
-    }
-    return DayReport(report, "$day#$logKey#${statuses.joinToString()}")
 }
 
 /** Today's goal facts, straight from the Insights stats. */
@@ -150,38 +145,51 @@ private fun labelFor(metric: Metric, netCarbs: Boolean): String = when (metric) 
 }
 
 /**
- * Last successful summary, process-wide so leaving and reopening Insights doesn't spend another
- * request (free-tier keys get only a few hundred a day). Memory only, on purpose: it's a digest
- * of the user's eating, and keeping it off disk keeps it out of backups too.
+ * Keep only the finished writeup in the dashboard cache, which is excluded from backups.
+ * The date is when the user pressed Generate, even when the report covers yesterday.
  */
-internal object DaySummaryCache {
-    private data class Entry(
-        val date: LocalDate,
-        val model: String,
-        val language: String,
-        val report: DayReport,
-        val summary: DaySummaryText,
-        val atMillis: Long,
-    )
+internal class DaySummaryCache(context: Context, private val today: () -> LocalDate = { LocalDate.now() }) {
+    private val prefs = context.getSharedPreferences("sustenance_dashboard_cache", Context.MODE_PRIVATE)
 
-    /**
-     * Calories burned tick up all day, so the report changes on most polls. Within this window
-     * only a material change (a log, a goal, a goal flipping over/under) asks for a new summary.
-     */
-    private val STALE_AFTER = 30.minutes
-
-    @Volatile private var entry: Entry? = null
-
-    /** The cached text if it still describes [report] well enough, else null. */
-    fun lookup(report: DayReport, model: String, language: String, nowMillis: Long): DaySummaryText? {
-        val e = entry ?: return null
-        if (e.date != LocalDate.now() || e.model != model || e.language != language) return null
-        if (e.report == report) return e.summary
-        val fresh = nowMillis - e.atMillis < STALE_AFTER.inWholeMilliseconds
-        return if (fresh && e.report.materialKey == report.materialKey) e.summary else null
+    fun lookup(): DaySummaryState.Ready? {
+        val raw = prefs.getString(KEY, null) ?: return null
+        try {
+            val json = JSONObject(raw)
+            if (json.optString("date") == today().toString()) {
+                FoodPrompts.parseDaySummary(raw)?.let {
+                    return DaySummaryState.Ready(it, json.getBoolean("yesterday"))
+                }
+            }
+        } catch (_: JSONException) {
+            // A damaged entry shouldn't prevent another manual request.
+        }
+        prefs.edit { remove(KEY) }
+        return null
     }
 
-    fun store(report: DayReport, model: String, language: String, summary: DaySummaryText, nowMillis: Long) {
-        entry = Entry(LocalDate.now(), model, language, report, summary, nowMillis)
+    // Two Insights entries can overlap during navigation. Recheck inside the lock before
+    // spending a request, and never carry a response across local midnight.
+    suspend fun generate(
+        date: LocalDate,
+        yesterday: Boolean,
+        write: suspend () -> DaySummaryText,
+    ): DaySummaryState.Ready? = lock.withLock {
+        if (today() != date) return null
+        lookup()?.let { return it }
+        val summary = write()
+        if (today() != date) return null
+        val json = JSONObject()
+            .put("date", date.toString())
+            .put("yesterday", yesterday)
+            .put("headline", summary.headline)
+            .put("points", JSONArray(summary.points))
+            .put("tomorrow", JSONArray(summary.tomorrow))
+        prefs.edit { putString(KEY, json.toString()) }
+        DaySummaryState.Ready(summary, yesterday)
+    }
+
+    private companion object {
+        const val KEY = "insights_day_summary"
+        val lock = Mutex()
     }
 }
