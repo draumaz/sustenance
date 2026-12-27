@@ -1,0 +1,45 @@
+package xyz.draumaz.sustenance.ui.components
+
+import android.view.View
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.unit.IntSize
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = android.app.Application::class, sdk = [35])
+class ViewfinderSizeTest {
+    @Test
+    fun `frame fits above the keyboard and recovers its width when dismissed`() {
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        val view = ComposeView(activity)
+        var frame = IntSize.Zero
+        view.setContent {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(Modifier.viewfinderSize().onSizeChanged { frame = it })
+            }
+        }
+        activity.setContentView(view)
+        fun measure(height: Int): IntSize {
+            view.measure(
+                View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+            )
+            view.layout(0, 0, 1080, height)
+            return frame
+        }
+        assertEquals(IntSize(972, 1296), measure(1600))
+        assertEquals(IntSize(600, 800), measure(800))
+        assertEquals(IntSize(972, 1296), measure(1600))
+    }
+}

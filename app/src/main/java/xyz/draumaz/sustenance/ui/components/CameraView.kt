@@ -52,6 +52,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -75,6 +76,12 @@ import kotlinx.coroutines.launch
 private val FourByThreeSelector = ResolutionSelector.Builder()
     .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
     .build()
+
+// Let 3:4 fit the height left above the keyboard. A fixed minimum width
+// forces the frame and its bottom controls underneath the toolbar.
+internal fun Modifier.viewfinderSize(): Modifier = fillMaxWidth(0.9f)
+    .wrapContentWidth()
+    .aspectRatio(3f / 4f)
 
 @Composable
 fun CameraPreview(
@@ -195,8 +202,7 @@ fun CameraPreview(
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Box(
             modifier = Modifier
-                .fillMaxWidth(0.9f)
-                .aspectRatio(3f / 4f)
+                .viewfinderSize()
                 .graphicsLayer {
                     scaleX = chompScaleX.value
                     scaleY = chompScaleY.value
