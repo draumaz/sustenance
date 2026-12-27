@@ -22,10 +22,7 @@ import xyz.draumaz.sustenance.ui.components.LocalFlyInDestination
 import xyz.draumaz.sustenance.ui.components.LocalFlyInOrigin
 import xyz.draumaz.sustenance.ui.components.LocalFlyInScope
 import xyz.draumaz.sustenance.ui.components.flyDetailEnter
-import xyz.draumaz.sustenance.ui.components.flyDetailExit
-import xyz.draumaz.sustenance.ui.components.flyListEnter
 import xyz.draumaz.sustenance.ui.components.flyListExit
-import xyz.draumaz.sustenance.ui.components.isClosingMetric
 import xyz.draumaz.sustenance.ui.components.isOpeningMetric
 import xyz.draumaz.sustenance.ui.components.metricFlyIn
 import androidx.compose.animation.SharedTransitionLayout
@@ -37,15 +34,13 @@ import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.animation.AnimatedContent
-import androidx.navigation.compose.DefaultNavTransitions
-import xyz.draumaz.sustenance.ui.components.homeEnter
-import xyz.draumaz.sustenance.ui.components.homeExit
+import xyz.draumaz.sustenance.ui.components.backEnter
+import xyz.draumaz.sustenance.ui.components.backExit
+import xyz.draumaz.sustenance.ui.components.overlayBack
 import xyz.draumaz.sustenance.ui.components.ScreenCard
 import xyz.draumaz.sustenance.ui.components.isOpeningCard
 import xyz.draumaz.sustenance.ui.components.pushEnterCard
 import xyz.draumaz.sustenance.ui.components.pushExitUnder
-import xyz.draumaz.sustenance.ui.components.popEnterBack
-import xyz.draumaz.sustenance.ui.components.popExitBack
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.togetherWith
@@ -65,7 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animate
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -387,7 +382,6 @@ private fun MainNav(
     // bar, which sits under the other pane and isn't in the way.
     var detailPaneTouched by remember { mutableStateOf(false) }
 
-    val pbState = remember { PredictiveBackState() }
     var todayClickCount by remember { mutableIntStateOf(0) }
     var dashboardDateOffset by remember { mutableIntStateOf(0) }
     // A day picked in a detail's records, for the dashboard to move to (see DashboardScreen).
@@ -398,6 +392,8 @@ private fun MainNav(
     var isBatchMode by remember { mutableStateOf(false) }
     var isAnalyzing by remember { mutableStateOf(false) }
     var isHistoryActive by remember { mutableStateOf(false) }
+    val overlayOpen = isCameraActive || isHistoryActive
+    val pbState = remember(overlayOpen) { PredictiveBackState() }
     var capturedBitmaps by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
     var batchInfoText by remember { mutableStateOf("") }
     var historyQuery by remember { mutableStateOf("") }
@@ -554,22 +550,6 @@ private fun MainNav(
             isCameraActive = true
             // Only the mode it opens in: the single-shot button still takes a lone photo.
             if (alwaysBatch) isBatchMode = true
-        }
-    }
-
-    // Back closes the camera (and the history overlay opened from it) straight to Today,
-    // previewing via pbState. Batch mode included: it never stops at single-shot capture on the
-    // way out. clearCapture cancels any analysis before recycling the batch Gemini was reading.
-    PredictiveBackHandler(enabled = isCameraActive || isHistoryActive) { progress ->
-        pbState.isSwipeActive = true
-        try {
-            progress.collect { event -> pbState.progress = event.progress }
-            clearCapture()
-        } catch (_: CancellationException) {
-            // Gesture cancelled; stay where we are.
-        } finally {
-            pbState.isSwipeActive = false
-            pbState.progress = 0f
         }
     }
 
@@ -854,28 +834,37 @@ private fun MainNav(
         Box(modifier = Modifier.fillMaxSize()) {
           // Tiles fly open into their details on phones (see MetricFlyIn.kt). The blur sits on
           // this layout rather than the NavHost so a tile mid-flight, drawn in its overlay, blurs too.
-          SharedTransitionLayout(Modifier.fillMaxSize().blur(rootBlur)) {
+          SharedTransitionLayout(Modifier.fillMaxSize().blur(rootBlur * (1f - pbState.progress))) {
            CompositionLocalProvider(LocalFlyInScope provides this.takeIf { split == null }) {
             NavHost(
                 navController = navController,
                 startDestination = Dest.TODAY.route,
-                // Navigation seeks these callbacks separately from the ordinary pop specs.
-                predictivePopEnterTransition = { edge ->
-                    if (isReturningHome()) homeEnter()
-                    else DefaultNavTransitions.predictivePopEnterTransition(this, edge)
+                // Keep all specs on the host. A destination's enter/exit overrides also
+                // become its default pop specs, which can bring back the push mid-gesture.
+                enterTransition = {
+                    when {
+                        isOpeningMetric() && split == null -> flyDetailEnter()
+                        isOpeningCard() -> pushEnterCard()
+                        else -> fadeIn(tween(200))
+                    }
                 },
-                predictivePopExitTransition = { edge ->
-                    if (isReturningHome()) homeExit(edge)
-                    else DefaultNavTransitions.predictivePopExitTransition(this, edge)
+                exitTransition = {
+                    val from = initialState.destination.route?.substringBefore('?')
+                    val fromList = from == Dest.TODAY.route || from == Dest.INSIGHTS.route
+                    when {
+                        fromList && isOpeningMetric() && split == null -> flyListExit()
+                        (fromList || from == Dest.SETTINGS.route) && isOpeningCard() -> pushExitUnder()
+                        else -> fadeOut(tween(200))
+                    }
                 },
+                popEnterTransition = { backEnter() },
+                popExitTransition = { backExit() },
+                predictivePopEnterTransition = { backEnter() },
+                predictivePopExitTransition = { edge -> backExit(edge) },
                 modifier = Modifier.fillMaxSize(),
             ) {
                 composable(
                     Dest.TODAY.route,
-                    enterTransition = { fadeIn(tween(200)) },
-                    exitTransition = { listExit() },
-                    popEnterTransition = { if (isReturningHome()) homeEnter() else listPopEnter() },
-                    popExitTransition = popExitBack,
                 ) {
                   CompositionLocalProvider(
                     LocalFlyInDestination provides this,
@@ -920,10 +909,6 @@ private fun MainNav(
 
                 composable(
                     Dest.INSIGHTS.route,
-                    enterTransition = { fadeIn(tween(200)) },
-                    exitTransition = { listExit() },
-                    popEnterTransition = { listPopEnter() },
-                    popExitTransition = { if (isReturningHome()) homeExit() else popExitBack() },
                 ) {
                   CompositionLocalProvider(
                     LocalFlyInDestination provides this,
@@ -962,10 +947,6 @@ private fun MainNav(
                         nullable = true
                         defaultValue = null
                     }),
-                    enterTransition = { fadeIn(tween(200)) },
-                    exitTransition = { if (isOpeningCard()) pushExitUnder() else fadeOut(tween(200)) },
-                    popEnterTransition = popEnterBack,
-                    popExitTransition = { if (isReturningHome()) homeExit() else popExitBack() },
                 ) { entry ->
                     SettingsScreen(
                         settingsRepo = settingsRepo,
@@ -979,10 +960,6 @@ private fun MainNav(
 
                 composable(
                     "goals",
-                    enterTransition = pushEnterCard,
-                    exitTransition = { fadeOut(tween(200)) },
-                    popEnterTransition = popEnterBack,
-                    popExitTransition = popExitBack,
                 ) {
                     ScreenCard {
                         val goals by goalsRepo.goals.collectAsStateWithLifecycle(initialValue = null)
@@ -1015,15 +992,10 @@ private fun MainNav(
                         // Optional day override; absent means follow the Dashboard's selected day.
                         navArgument("offset") { type = NavType.IntType; defaultValue = -1 },
                     ),
-                    enterTransition = { if (split == null) flyDetailEnter() else pushEnterCard() },
-                    exitTransition = { fadeOut(tween(200)) },
-                    popEnterTransition = popEnterBack,
-                    popExitTransition = { if (split == null) flyDetailExit() else popExitBack() },
                 ) { entry ->
                     val key = entry.arguments?.getString("metricKey") ?: ""
                     val metric = Metric.fromKey(key) ?: Metric.TOTAL_CALORIES
-                    // The list underneath is the one it opened from, so it flies back into that
-                    // list's tile. Captured once: the entry below changes as the detail pops.
+                    // Match the opening tile only on the list the user came from.
                     val origin = remember(entry) {
                         navController.previousBackStackEntry?.destination?.route ?: Dest.TODAY.route
                     }
@@ -1032,7 +1004,7 @@ private fun MainNav(
                     LocalFlyInOrigin provides origin,
                   ) {
                    // Opaque, so the list behind doesn't show through while it flies open.
-                   Box(Modifier.fillMaxSize().metricFlyIn(metric, RoundedCornerShape(16.dp))) {
+                   Box(Modifier.fillMaxSize().metricFlyIn(metric, RoundedCornerShape(16.dp), isDetail = true)) {
                     ScreenCard {
                         val offsetArg = entry.arguments?.getInt("offset") ?: -1
                         DetailScreen(
@@ -1061,6 +1033,30 @@ private fun MainNav(
            }
           }
 
+            // Register after the NavHost so an overlay always gets the gesture first,
+            // including when it was opened above a nested destination.
+            var restoreOverlay by remember { mutableStateOf<Job?>(null) }
+            PredictiveBackHandler(enabled = overlayOpen) { progress ->
+                restoreOverlay?.cancel()
+                pbState.isSwipeActive = true
+                try {
+                    progress.collect { event ->
+                        pbState.edge = event.swipeEdge
+                        pbState.progress = event.progress
+                    }
+                    clearCapture()
+                } catch (cancelled: CancellationException) {
+                    // Gesture cancellation may cancel the handler coroutine itself.
+                    restoreOverlay = scope.launch {
+                        animate(pbState.progress, 0f, animationSpec = tween(120)) { value, _ ->
+                            pbState.progress = value
+                        }
+                        pbState.isSwipeActive = false
+                    }
+                    throw cancelled
+                }
+            }
+
             // Interaction Shield for blurred background
             if (rootBlur > 0.dp) {
                 Box(
@@ -1077,7 +1073,7 @@ private fun MainNav(
                 enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
                         slideInVertically(spring(stiffness = Spring.StiffnessMediumLow)) { (it * 0.4f).toInt() } +
                         scaleIn(spring(stiffness = Spring.StiffnessMediumLow), initialScale = 0f, transformOrigin = TransformOrigin(0.5f, 0.9f)),
-                exit = fadeOut(spring(stiffness = Spring.StiffnessMediumLow)) +
+                exit = if (!overlayOpen) backExit() else fadeOut(spring(stiffness = Spring.StiffnessMediumLow)) +
                         slideOutVertically(spring(stiffness = Spring.StiffnessMediumLow)) { (it * 0.4f).toInt() } +
                         scaleOut(spring(stiffness = Spring.StiffnessMediumLow), targetScale = 0f, transformOrigin = TransformOrigin(0.5f, 0.9f))
             ) {
@@ -1098,9 +1094,8 @@ private fun MainNav(
                             // when the keyboard lifts the bar in batch mode.
                             bottom = maxOf(bottomBarHeight, inner.calculateBottomPadding())
                         )
-                        .graphicsLayer {
-                            alpha = 1f - pbState.progress
-                        },
+                        // Retain the release position while the remaining opacity fades out.
+                        .overlayBack(remember { pbState }),
                     contentAlignment = Alignment.Center
                 ) {
                     AnimatedContent(
@@ -1199,15 +1194,15 @@ private fun MainNav(
             androidx.compose.animation.AnimatedVisibility(
                 visible = isHistoryActive,
                 enter = fadeIn() + scaleIn(initialScale = 0.95f),
-                exit = fadeOut() + scaleOut(targetScale = 0.95f),
+                exit = if (!overlayOpen) backExit() else fadeOut() + scaleOut(targetScale = 0.95f),
                 modifier = Modifier.fillMaxHeight().fillMaxWidth(barFraction),
             ) {
                 HistoryScreen(
+                    modifier = Modifier.overlayBack(remember { pbState }),
                     manager = manager,
                     settingsRepo = settingsRepo,
                     bottomInset = inner.calculateBottomPadding(),
                     query = historyQuery,
-                    predictiveBackProgress = if (isHistoryActive) pbState.progress else 0f,
                     onItemSelected = { item ->
                         tryOpenLogReview(item.nutrients)
                     },
@@ -1397,25 +1392,3 @@ private const val DetailSwapStiffness = 700f
 /** Fade-through timings (Material's 90 out, then 210 in). */
 private const val DetailFadeOutMillis = 90
 private const val DetailFadeInMillis = 210
-
-private fun androidx.compose.animation.AnimatedContentTransitionScope<androidx.navigation.NavBackStackEntry>.isReturningHome(): Boolean {
-    val from = initialState.destination.route?.substringBefore('?')
-    return targetState.destination.route == Dest.TODAY.route &&
-        (from == Dest.INSIGHTS.route || from == Dest.SETTINGS.route)
-}
-
-/*
- * Today's and Insights' transitions around a metric's detail. On a phone the tapped tile flies
- * open into the detail, so the list only recedes behind it (and returns as the detail shrinks
- * back); the goals editor still pushes in as a card. Split layouts never open a detail route
- * for long (it folds into the pane), so they keep the card motions.
- */
-private fun androidx.compose.animation.AnimatedContentTransitionScope<androidx.navigation.NavBackStackEntry>.listExit() =
-    when {
-        isOpeningMetric() -> flyListExit()
-        isOpeningCard() -> pushExitUnder()
-        else -> fadeOut(tween(200))
-    }
-
-private fun androidx.compose.animation.AnimatedContentTransitionScope<androidx.navigation.NavBackStackEntry>.listPopEnter() =
-    if (isClosingMetric()) flyListEnter() else popEnterBack()

@@ -103,6 +103,7 @@ import java.time.format.FormatStyle
 
 @Stable
 class PredictiveBackState {
+    var edge by mutableStateOf<Int?>(null)
     var progress by mutableFloatStateOf(0f)
     var isSwipeActive by mutableStateOf(value = false)
 }

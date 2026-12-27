@@ -3,16 +3,15 @@ package xyz.draumaz.sustenance.ui.components
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
@@ -25,7 +24,7 @@ import xyz.draumaz.sustenance.data.Metric
  * Opening a metric on a phone: the tapped tile flies open into its detail, the way a Wear OS
  * tile cell expands into the watch app it launches. The tile and the detail share bounds, so
  * the tile's rectangle grows to fill the screen while its contents crossfade into the detail's,
- * and back shrinks the detail into the tile again. Split layouts show the detail in a pane
+ * while back uses the same fade as other pages. Split layouts show the detail in a pane
  * beside the list instead, so they leave these locals unset and nothing is shared.
  */
 
@@ -44,7 +43,6 @@ val LocalFlyInDestination = compositionLocalOf<AnimatedVisibilityScope?> { null 
 val LocalFlyInOrigin = compositionLocalOf { "" }
 
 private const val FLY_OPEN_MILLIS = 450
-private const val FLY_CLOSE_MILLIS = 320
 private const val FADE_OUT_MILLIS = 110
 private const val FADE_IN_DELAY_MILLIS = 90
 private const val FADE_IN_MILLIS = 200
@@ -52,15 +50,7 @@ private const val FADE_IN_MILLIS = 200
 /** Emphasized: quick off the mark, a long, soft landing, like the watch's launch. */
 private val emphasized = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 private fun <T> flyOpen() = tween<T>(FLY_OPEN_MILLIS, easing = emphasized)
-private fun <T> flyClose() = tween<T>(FLY_CLOSE_MILLIS, easing = FastOutSlowInEasing)
-
-/**
- * Growing (opening) takes the emphasized curve; shrinking back (back, or the predictive back
- * gesture seeking through it) a plainer, shorter one, so it tracks the finger evenly.
- */
-private val flyBounds = BoundsTransform { initial, target ->
-    if (target.width * target.height >= initial.width * initial.height) flyOpen() else flyClose()
-}
+private val flyBounds = BoundsTransform { _, _ -> flyOpen() }
 
 /**
  * Tags a metric tile, or the detail it opens into, as one shape that flies between them.
@@ -68,9 +58,12 @@ private val flyBounds = BoundsTransform { initial, target ->
  * lands. A no-op where [LocalFlyInScope] is unset.
  */
 @Composable
-fun Modifier.metricFlyIn(metric: Metric, shape: Shape): Modifier {
+fun Modifier.metricFlyIn(metric: Metric, shape: Shape, isDetail: Boolean = false): Modifier {
     val shared = LocalFlyInScope.current ?: return this
     val destination = LocalFlyInDestination.current ?: return this
+    // Break the match on the detail side before the returning list can start a reverse
+    // bounds animation. The outgoing tile still needs its match on forward navigation.
+    if (isDetail && destination.transition.targetState == EnterExitState.PostExit) return this
     val origin = LocalFlyInOrigin.current
     return with(shared) {
         this@metricFlyIn.sharedBounds(
@@ -93,16 +86,6 @@ private fun NavBackStackEntry.isMetricDetail() = destination.route?.startsWith("
 fun AnimatedContentTransitionScope<NavBackStackEntry>.isOpeningMetric(): Boolean =
     targetState.isMetricDetail()
 
-/** True when this transition returns from a metric's detail to the list. */
-fun AnimatedContentTransitionScope<NavBackStackEntry>.isClosingMetric(): Boolean =
-    initialState.isMetricDetail()
-
-/*
- * The routes' own transitions only frame the flight: the detail stays present for its length
- * (the shared bounds do the moving), and the list recedes a touch behind it, as the watch face
- * does behind a launching app.
- */
+// The shared bounds do the moving while the list recedes behind the opening detail.
 fun flyDetailEnter(): EnterTransition = fadeIn(flyOpen())
-fun flyDetailExit(): ExitTransition = fadeOut(flyClose())
 fun flyListExit(): ExitTransition = fadeOut(flyOpen()) + scaleOut(flyOpen(), targetScale = 0.94f)
-fun flyListEnter(): EnterTransition = fadeIn(flyClose()) + scaleIn(flyClose(), initialScale = 0.94f)

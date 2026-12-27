@@ -4,7 +4,6 @@ import androidx.compose.ui.graphics.compositeOver
 import xyz.draumaz.sustenance.ui.theme.legibleAgainst
 import androidx.compose.foundation.layout.FlowRow
 import android.view.HapticFeedbackConstants
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -22,7 +21,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -45,13 +43,12 @@ import java.time.format.FormatStyle
 fun HistoryScreen(
     manager: HealthConnectManager,
     settingsRepo: SettingsRepository,
+    modifier: Modifier = Modifier,
     bottomInset: androidx.compose.ui.unit.Dp = 0.dp,
     query: String = "",
-    predictiveBackProgress: Float = 0f,
     onItemSelected: (HistoryItem) -> Unit,
     onBack: () -> Unit,
 ) {
-    BackHandler(onBack = onBack)
     val scope = rememberCoroutineScope()
     var rawHistory by remember { mutableStateOf<List<HistoryItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(value = true) }
@@ -83,11 +80,7 @@ fun HistoryScreen(
     }
 
     Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                alpha = 1f - predictiveBackProgress
-            },
+        modifier = modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             CenterAlignedTopAppBar(
