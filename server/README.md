@@ -1,6 +1,6 @@
 # Sustenance Health Connect Sync Server
 
-A lightweight, self-hosted Docker server (Go + SQLite) that keeps Health Connect nutrition records, burned-calorie records, and daily goals in sync across multiple Android devices running Sustenance.
+This self-hosted Go and SQLite server syncs meals, daily calorie burn, and weight across Android devices running Sustenance. You can also sync daily goals and app settings.
 
 ## Quick Start
 
@@ -13,10 +13,12 @@ docker compose up -d --build
 
 ### Adding to an existing `docker-compose.yml`
 
+If you already use Docker Compose, add this service to your configuration. Set `SUSTENANCE_AUTH_TOKEN` as shown above and run `docker compose up -d --build` from the directory containing your Compose file.
+
 ```yaml
 services:
   sustenance-server:
-    build: https://github.com/draumaz/sustenance.git#feature-server:server
+    build: https://github.com/draumaz/sustenance.git#main:server
     # Or, from a local clone:
     # build: ./server
     container_name: sustenance-sync-server
@@ -35,12 +37,17 @@ volumes:
   sustenance_data:
 ```
 
-Then in Sustenance on each Android device:
+## Connect a device
+
+Repeat these steps on each Android device.
+
 1. Open **Settings → Sync server**.
 2. Enable **Sync across devices**, enter your server URL (e.g. `https://sustenance.example.com` or `http://192.168.1.50:8080`) and the token.
 3. Tap **Test**, then **Sync now**.
 
-> **Networking tip:** Put the container behind HTTPS (Caddy, Nginx, Traefik) or access it over a private Tailscale/WireGuard network. Plain `http://` works on local networks, but avoid exposing unencrypted HTTP on the public internet.
+Open the server URL in a browser and enter the same token to view your dashboard.
+
+> Put the container behind HTTPS (Caddy, Nginx, Traefik) or access it over a private Tailscale/WireGuard network. Plain `http://` works on local networks, but avoid exposing unencrypted HTTP on the public internet.
 
 ## Environment Variables
 
@@ -54,7 +61,9 @@ Then in Sustenance on each Android device:
 
 All `/v1/*` endpoints require `Authorization: Bearer <SUSTENANCE_AUTH_TOKEN>` and support `gzip` request/response compression.
 
-- `GET /` / `GET /health` — Unauthenticated status/liveness probes (`{"status":"ok","version":"1.0.0"}`).
+- `GET /` — Serves the web dashboard. Data requests require the token.
+- `GET /health` — Returns server status and version without authentication.
+- `GET /v1/dashboard` and `GET /v1/calendar` — Provide daily and calendar data for the dashboard.
 - `GET /v1/ping` — Authenticated status check returning `record_count` and `latest_seq`.
-- `POST /v1/sync/push` — Atomically upserts records (`nutrition`, `total_calories_burned`, `goals`) and tombstones.
+- `POST /v1/sync/push` — Atomically upserts records (`nutrition`, `total_calories_burned`, `weight`, `goals`, `settings`) and tombstones.
 - `GET /v1/sync/pull?since=<seq>&limit=2000&exclude_device=<device_id>` — Returns ordered changes after `since`.

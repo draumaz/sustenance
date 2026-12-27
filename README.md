@@ -2,88 +2,84 @@
 
 # Sustenance
 
-A private, local nutrition tracker for Android, powered by [Health Connect](https://developer.android.com/health-connect).
+Sustenance tracks nutrition, weight, and fasting on Android using [Health Connect](https://developer.android.com/health-connect). You can follow your progress and set goals without an AI key or a sync server.
 
-By default, Sustenance is read-only and beautifully displays your Health Connect data with
-customizable goals.
+Optional AI food logging and daily summaries work with **Google AI Studio (Gemini), OpenRouter, OpenAI, or Anthropic**.
 
-And if you supply an AI Studio API key, Sustenance can talk to Gemini to log data, too.
+| Today | Insights | Food details |
+|:---:|:---:|:---:|
+| ![Daily dashboard](img/sust-today.jpg) | ![Nutrition insights](img/sust-summary.jpg) | ![Food details](img/sust-food.jpg) |
 
----
+## Track your day
 
-## Gallery
-
-|             Today Screen             |          Insights View          |         Food Details          |
-|:-----------------------------------:|:-------------------------------:|:-----------------------------:|
-|  ![Home](img/sust-today.jpg)  | ![Search](img/sust-summary.jpg) | ![List](img/sust-food.jpg) |
-
----
-
-## Features
-- **Home**: view your daily progress with context-aware greetings and helpful chips.
-- **Summary**: daily averages vs. goals you set, with progress rings and
-  comparison to yesterday.
-- **Pull-to-Yesterday**: pull up from the dashboard to quickly view previous days.
+- **Today** shows energy, macros, micronutrients, and weight. Tap a metric for charts and history. Pull down to refresh or pull up past the bottom to see earlier days.
+- **Insights** compares your intake with your goals and with yesterday at the same time. Look back over the past seven days or adjust your goals.
+- **Settings → Goals → Daily goals** lets you set nutrient targets and a weight goal. A calorie balance goal adjusts your food target as your projected calorie burn changes.
+- **Settings → Fasting** lets you set a fasting goal, choose how many calories break a fast, and turn on goal notifications. **Strict fasting** blocks photo logging and repeat logs from History during a daily window you choose.
 
 ## Food logging
 
-By adding a [Google AI Studio-formatted API key](https://aistudio.google.com/app/api-keys), Sustenance is
-able to analyze photos of food items and write
-relevant nutritional information to Health Connect.
+### Set up a provider
 
-|           Scan Item            |            Log Item             |
-|:------------------------------:|:-------------------------------:|
-| ![Home](img/sust-itemscan.jpg) | ![Search](img/sust-itemlog.jpg) |
+1. Open **Settings → Food logging AI** and turn on **Log food from photos**.
+2. Choose a **Provider** and enter an API key from that provider. Sustenance remembers a separate key and model for each provider.
+3. Choose a model that accepts images. Tap the check mark beside the key or model to test them together.
 
----
+| Provider | What to enter in the model field |
+| --- | --- |
+| [Google AI Studio](https://aistudio.google.com/app/api-keys) | The Gemini model name without the `gemini-` prefix |
+| OpenRouter | The full `author/model` ID |
+| OpenAI or Anthropic | The model ID used by that provider |
 
-## Multi-device sync (`sustenance-server`)
+For OpenRouter, OpenAI, and Anthropic, **Browse models** lists image-capable models from OpenRouter’s catalog.
 
-Health Connect stays local to each Android device. To keep nutrition logs, daily burned calories, and goals synced across multiple devices, you can self-host the lightweight Go + SQLite sync server in [`server/`](server/README.md).
+### Log a meal
 
-Add `sustenance-server` to an existing `docker-compose.yml` (or run [`server/docker-compose.yml`](server/docker-compose.yml) standalone):
+Tap **+ Log** on Today to take a photo or choose one from your gallery. You can also share images to Sustenance from another app.
 
-```yaml
-services:
-  sustenance-server:
-    build: https://github.com/draumaz/sustenance.git#feature-server:server
-    # Or, from a local clone:
-    # build: ./server
-    container_name: sustenance-sync-server
-    restart: unless-stopped
-    ports:
-      - "8080:8080"
-    environment:
-      # Generate with: openssl rand -hex 32
-      SUSTENANCE_AUTH_TOKEN: "${SUSTENANCE_AUTH_TOKEN}"
-      SUSTENANCE_PORT: "8080"
-      SUSTENANCE_DB_PATH: "/data/sustenance.db"
-    volumes:
-      - sustenance_data:/data
+- **Batch mode** lets you combine photos, add details such as portion sizes, or describe a meal entirely in text. Turn on **Always batch** to start in this mode every time you tap **+ Log**.
+- **History** lets you search for a previous meal and log it again without another AI request. Long-press a food to pin or unpin it.
 
-volumes:
-  sustenance_data:
-```
+Review the nutrition estimate, adjust the serving weight if needed, then tap **Log food** to save the entry to Health Connect.
 
-Start it with `docker compose up -d`, then in Sustenance on each device open **Settings → Sync server**, enter your server URL and `SUSTENANCE_AUTH_TOKEN`, tap **Test**, and **Sync now**.
+| Capture a meal | Review the estimate |
+|:---:|:---:|
+| ![Food camera](img/sust-itemscan.jpg) | ![Serving size and nutrition facts](img/sust-itemlog.jpg) |
 
----
+## AI summaries in Insights
+
+With AI configured, tap **Generate AI summary for today** to request a write-up. If you haven’t logged food today, Insights offers yesterday’s summary when yesterday has entries.
+
+Sustenance saves a successful summary on your device until the local date changes. Opening Insights again, restarting the app, or logging another meal keeps the same write-up for the rest of the day.
+
+## Widgets and Wear OS
+
+- Tap a metric on the nutrition widget to open its details. Tap the fasting widget to open **Settings → Fasting**.
+- The Wear OS app and tile display data from your paired phone through the Wearable Data Layer. They work without a self-hosted server.
+
+## Sync across Android devices
+
+The optional [Go and SQLite server](server/README.md) syncs meals, weight records, and daily calorie burn across devices. You can enable **Sync daily goals** and **Sync app settings** separately. Synced settings include fasting rules and pinned foods.
+
+1. Follow the [Docker setup guide](server/README.md#quick-start) to run the server and generate a shared token.
+2. On each device, open **Settings → Sync server**, enable **Sync across devices**, and enter the server URL and token.
+3. Tap **Test**, then **Sync now**. You can also open the server URL in a browser to view the dashboard.
+
+## Privacy and permissions
+
+- Sustenance reads nutrition, total calories burned, and weight from Health Connect with your permission. Logging meals requires nutrition write access. Sync can also request write access for weight and calories burned. Background reads and older history have separate permissions.
+- AI logging sends your photos and typed descriptions to the provider you select. Requesting a summary sends your goals, daily totals, and meal details to that provider.
+- Sustenance stores your API keys and daily summary locally and excludes both from Android backups and server sync.
 
 ## Tech
 
-- Kotlin, Jetpack Compose, Material 3 (dynamic color)
-- `androidx.health.connect:connect-client` for all nutrition and energy reads
-- `androidx.camera` for scanning, `androidx.glance` widgets
-- WorkManager for periodic refresh, Predictive Back support
-- DataStore for goals
-- `minSdk 30`, `targetSdk 36`
-
-## Privacy
-
-Sustenance requests only Health Connect **read/write** permissions for Nutrition and Energy.
-- By default, AI logging features are not used and must be explicitly enabled.
+- Kotlin, Jetpack Compose, Material 3 with dynamic color, and predictive back gestures
+- Health Connect, CameraX, Glance, WorkManager, and DataStore
+- Wear OS Data Layer and ProtoLayout
+- Phone and watch require API 30 or later. The phone app targets API 37 and the watch app targets API 36.
 
 ## Credits
+
 Special thanks to **GuyOnWifi** for the [heartwood](https://github.com/GuyOnWifi/heartwood) project, from which Sustenance was forked.
 
 ## License
