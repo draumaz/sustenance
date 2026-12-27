@@ -275,7 +275,10 @@
     <string name="error_reading_data">Error reading data</string>
     <string name="permission_not_granted">Permission not granted</string>
 
-    <string name="optional_info">Add details (optional)</string>
+    <string name="food_detail_name">Name</string>
+    <string name="food_detail_brand">Brand</string>
+    <string name="food_detail_portion">Portion</string>
+    <string name="food_detail_notes">Notes</string>
     <string name="select_from_gallery">Select from gallery</string>
     <plurals name="analyze_photos">
         <item quantity="one">Analyze %d photo</item>

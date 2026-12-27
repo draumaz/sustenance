@@ -131,6 +131,7 @@ import xyz.draumaz.sustenance.ui.settings.SettingsScreen
 import xyz.draumaz.sustenance.ui.summary.InsightsScreen
 import xyz.draumaz.sustenance.ui.components.FoodReviewDialog
 import xyz.draumaz.sustenance.ui.history.HistoryScreen
+import xyz.draumaz.sustenance.util.FoodDetails
 import xyz.draumaz.sustenance.util.FoodNutrients
 import xyz.draumaz.sustenance.util.AiAnalyzers
 import xyz.draumaz.sustenance.util.AiProviders
@@ -395,7 +396,7 @@ private fun MainNav(
     val overlayOpen = isCameraActive || isHistoryActive
     val pbState = remember(overlayOpen) { PredictiveBackState() }
     var capturedBitmaps by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
-    var batchInfoText by remember { mutableStateOf("") }
+    var foodDetails by remember { mutableStateOf(FoodDetails()) }
     var historyQuery by remember { mutableStateOf("") }
     var pendingNutrients by remember { mutableStateOf<FoodNutrients?>(null) }
 
@@ -507,7 +508,7 @@ private fun MainNav(
         isTorchOn = false
         isCapturing = false
         isBatchMode = false
-        batchInfoText = ""
+        foodDetails = FoodDetails()
         capturedBitmaps.forEach { it.recycle() }
         capturedBitmaps = emptyList()
     }
@@ -580,7 +581,7 @@ private fun MainNav(
         }
         isAnalyzing = true
         try {
-            val result = analyzer.analyzeFoodImages(photos, batchInfoText)
+            val result = analyzer.analyzeFoodImages(photos, foodDetails.promptContext())
             isAnalyzing = false
             isCapturing = false
             analysisJob = null
@@ -766,8 +767,8 @@ private fun MainNav(
                         isCameraMode = isCameraActive && !isAnalyzing,
                         isBatchMode = isBatchMode,
                         capturedBitmaps = capturedBitmaps,
-                        batchInfoText = batchInfoText,
-                        onBatchInfoTextChange = { batchInfoText = it },
+                        foodDetails = foodDetails,
+                        onFoodDetailsChange = { foodDetails = it },
                         onSelectGallery = { galleryLauncher.launch("image/*") },
                         onToggleTorch = { isTorchOn = !isTorchOn },
                         onCapture = {

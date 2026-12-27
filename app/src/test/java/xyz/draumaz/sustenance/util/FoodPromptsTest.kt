@@ -48,10 +48,26 @@ class FoodPromptsTest {
     @Test
     fun `image prompt includes user context only when provided`() {
         val plain = FoodPrompts.imagePrompt(null)
-        assertFalse(plain.contains("User context"))
+        assertEquals(plain, FoodPrompts.imagePrompt(FoodDetails(name = "  ").promptContext()))
 
         val withContext = FoodPrompts.imagePrompt("ate half, no mayo")
         assertTrue(withContext.contains("ate half, no mayo"))
+    }
+
+    @Test
+    fun `food details distinguish the portion eaten from the product and notes`() {
+        val details = FoodDetails("  Pizza ", "Corner Cafe", "2 slices", "no olives")
+        val context = requireNotNull(details.promptContext())
+        assertEquals("Food: Pizza\nBrand or store: Corner Cafe\nAmount consumed: 2 slices\nNotes: no olives", context)
+        assertTrue(FoodPrompts.imagePrompt(context).contains(context))
+        assertTrue(FoodPrompts.foodTextPrompt(context, canSearch = true).contains(context))
+    }
+
+    @Test
+    fun `partial food details omit missing fields and preserve units`() {
+        assertEquals(null, FoodDetails().promptContext())
+        assertEquals("Amount consumed: 150 g", FoodDetails(brand = " ", portion = "150 g").promptContext())
+        assertEquals("Notes: half", FoodDetails(notes = "half").promptContext())
     }
 
     @Test
@@ -61,7 +77,8 @@ class FoodPromptsTest {
         assertFalse(withSearch.contains("from memory"))
 
         val withoutSearch = FoodPrompts.foodTextPrompt("big mac", canSearch = false)
-        assertTrue(withoutSearch.contains("from memory (not looked up)"))
+        assertTrue(withoutSearch.contains("estimates from memory"))
+        assertFalse(withoutSearch.contains("search for its official nutrition facts"))
     }
 
     @Test

@@ -39,6 +39,10 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.ImeAction
+import xyz.draumaz.sustenance.util.FoodDetails
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CameraAlt
@@ -132,8 +136,8 @@ fun ExpressiveNavigationBar(
     isCameraMode: Boolean = false,
     isBatchMode: Boolean = false,
     capturedBitmaps: List<Bitmap> = emptyList(),
-    batchInfoText: String = "",
-    onBatchInfoTextChange: (String) -> Unit = {},
+    foodDetails: FoodDetails = FoodDetails(),
+    onFoodDetailsChange: (FoodDetails) -> Unit = {},
     onSelectGallery: () -> Unit = {},
     onToggleTorch: () -> Unit = {},
     onCapture: () -> Unit = {},
@@ -218,20 +222,12 @@ fun ExpressiveNavigationBar(
         // and crossfades its contents, instead of shrinking one into the pill and growing another.
         ToolbarTextBox(
             field = when {
-                isHistorySelected -> ToolbarField(
-                    key = "history_search",
-                    value = historyQuery,
-                    onValueChange = onHistoryQueryChange,
-                    placeholder = stringResource(R.string.search_history),
-                    singleLine = true,
-                )
-                isCameraMode && isBatchMode -> ToolbarField(
-                    key = "batch_info",
-                    value = batchInfoText,
-                    onValueChange = onBatchInfoTextChange,
-                    placeholder = stringResource(R.string.optional_info),
-                    singleLine = false,
-                )
+                isHistorySelected -> ToolbarField("history_search") {
+                    HistorySearch(historyQuery, onHistoryQueryChange)
+                }
+                isCameraMode && isBatchMode -> ToolbarField("batch_info") {
+                    FoodDetailFields(foodDetails, onFoodDetailsChange)
+                }
                 else -> null
             },
         )
@@ -613,20 +609,74 @@ private fun rememberLongHoldClick(
     }
 }
 
-/** What [ToolbarTextBox] edits; [key] tells the fields apart so only a swap crossfades. */
-private class ToolbarField(
-    val key: String,
-    val value: String,
-    val onValueChange: (String) -> Unit,
-    val placeholder: String,
-    val singleLine: Boolean,
-)
+private class ToolbarField(val key: String, val content: @Composable () -> Unit)
 
-/**
- * A text box that grows up out of the toolbar so it reads as part of it. Batch mode's
- * "Add details" box and History's search box share it, so they stay identical; [field] null
- * hides it.
- */
+@Composable
+private fun FoodDetailFields(details: FoodDetails, onChange: (FoodDetails) -> Unit) {
+    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FoodDetailField(Modifier.weight(1f), R.string.food_detail_name, details.name) {
+                onChange(details.copy(name = it))
+            }
+            FoodDetailField(Modifier.weight(1f), R.string.food_detail_brand, details.brand) {
+                onChange(details.copy(brand = it))
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FoodDetailField(Modifier.weight(1f), R.string.food_detail_portion, details.portion) {
+                onChange(details.copy(portion = it))
+            }
+            FoodDetailField(Modifier.weight(1f), R.string.food_detail_notes, details.notes, ImeAction.Done) {
+                onChange(details.copy(notes = it))
+            }
+        }
+    }
+}
+
+@Composable
+private fun FoodDetailField(
+    modifier: Modifier,
+    label: Int,
+    value: String,
+    action: ImeAction = ImeAction.Next,
+    onChange: (String) -> Unit,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        modifier = modifier,
+        label = { Text(stringResource(label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        textStyle = MaterialTheme.typography.bodyMedium,
+        shape = MaterialTheme.shapes.medium,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = action),
+    )
+}
+
+@Composable
+private fun HistorySearch(query: String, onChange: (String) -> Unit) {
+    Box(
+        modifier = Modifier.heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 16.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        if (query.isEmpty()) {
+            Text(
+                text = stringResource(R.string.search_history),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        BasicTextField(
+            value = query,
+            onValueChange = onChange,
+            modifier = Modifier.fillMaxWidth(),
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            singleLine = true,
+        )
+    }
+}
+
 @Composable
 private fun ToolbarTextBox(field: ToolbarField?) {
     // Keeps the last field on screen while the box animates out.
@@ -661,31 +711,7 @@ private fun ToolbarTextBox(field: ToolbarField?) {
                 },
                 label = "toolbar_text_box_content"
             ) { shown ->
-                Box(
-                    modifier = Modifier
-                        .heightIn(min = 56.dp, max = 160.dp)
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    if (shown.value.isEmpty()) {
-                        Text(
-                            text = shown.placeholder,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    BasicTextField(
-                        value = shown.value,
-                        onValueChange = shown.onValueChange,
-                        modifier = Modifier.fillMaxWidth(),
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(
-                            color = MaterialTheme.colorScheme.onSurface
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        singleLine = shown.singleLine,
-                        maxLines = if (shown.singleLine) 1 else 5
-                    )
-                }
+                shown.content()
             }
         }
     }
