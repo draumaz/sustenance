@@ -188,6 +188,7 @@ fun SustenanceRoot(
     goalsRepo: GoalsRepository,
     settingsRepo: SettingsRepository,
     deepLinkMetric: String? = null,
+    openFastingSettings: Boolean = false,
     sharedImageUris: List<Uri>? = null,
     launchLog: Boolean = false,
     onDeepLinkConsumed: () -> Unit = {},
@@ -326,6 +327,7 @@ fun SustenanceRoot(
                 granted = granted ?: emptySet(),
                 onManagePermissions = ::manageAccess,
                 deepLinkMetric = deepLinkMetric,
+                openFastingSettings = openFastingSettings,
                 sharedImageUris = sharedImageUris,
                 launchLog = launchLog,
                 onDeepLinkConsumed = onDeepLinkConsumed,
@@ -352,6 +354,7 @@ private fun MainNav(
     granted: Set<String>,
     onManagePermissions: () -> Unit,
     deepLinkMetric: String? = null,
+    openFastingSettings: Boolean = false,
     sharedImageUris: List<Uri>? = null,
     launchLog: Boolean = false,
     onDeepLinkConsumed: () -> Unit = {},
@@ -693,8 +696,22 @@ private fun MainNav(
         }
     }
 
-    // Open a metric's detail directly when launched from its widget.
-    LaunchedEffect(deepLinkMetric) {
+    fun showFastingSettings() {
+        navController.navigate("settings?scrollTo=fasting") {
+            // A fresh entry repeats the scroll even if the user scrolled away after a prior tap.
+            val current = navController.currentDestination
+            if (current != null && current.route?.startsWith(Dest.SETTINGS.route) == true) {
+                popUpTo(current.id) { inclusive = true }
+            }
+        }
+    }
+
+    LaunchedEffect(deepLinkMetric, openFastingSettings) {
+        if (openFastingSettings) {
+            showFastingSettings()
+            onDeepLinkConsumed()
+            return@LaunchedEffect
+        }
         val metric = deepLinkMetric?.let { Metric.fromKey(it) }
         if (metric != null) {
             val isGranted = manager.permissionFor(metric) in granted
@@ -890,9 +907,7 @@ private fun MainNav(
                           selectedMetric = selectedMetric.takeIf { split != null },
                           roomy = split != null,
                           onOpenMetric = { metric, _ -> openMetric(metric) },
-                          onTimerClick = {
-                              navController.navigate("settings?scrollTo=fasting")
-                          },
+                          onTimerClick = ::showFastingSettings,
                           onManagePermissions = onManagePermissions,
                           onDateChanged = {
                               dashboardDateOffset = it

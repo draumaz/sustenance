@@ -164,7 +164,9 @@ internal fun FastingContent(state: FastState) {
             .cornerRadius(if (large) 24.dp else 20.dp)
             .clickable(
                 actionStartActivity(
-                    Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                    Intent(context, MainActivity::class.java)
+                        .setAction(MainActivity.ACTION_OPEN_FASTING_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 ),
             ),
     ) {

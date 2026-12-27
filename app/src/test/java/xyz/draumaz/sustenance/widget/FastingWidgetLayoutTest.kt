@@ -1,10 +1,12 @@
 package xyz.draumaz.sustenance.widget
 
 import android.app.Application
+import android.content.Intent
 import android.view.LayoutInflater
 import android.widget.ProgressBar
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.glance.appwidget.testing.unit.hasStartActivityClickAction
 import androidx.glance.appwidget.testing.unit.runGlanceAppWidgetUnitTest
 import androidx.glance.testing.unit.hasText
 import androidx.test.core.app.ApplicationProvider
@@ -14,6 +16,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import xyz.draumaz.sustenance.MainActivity
 import xyz.draumaz.sustenance.R
 import java.time.Duration
 import java.time.Instant
@@ -46,6 +49,19 @@ class FastingWidgetLayoutTest {
         val exists: (String, Boolean) -> Unit,
         val absent: (String, Boolean) -> Unit,
     )
+
+    @Test
+    fun tapOpensFastingSettings() = runGlanceAppWidgetUnitTest {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        setAppWidgetSize(DpSize(200.dp, 100.dp))
+        setContext(context)
+        provideComposable { FastingContent(fastingFor(8)) }
+
+        val intent = Intent(context, MainActivity::class.java)
+            .setAction(MainActivity.ACTION_OPEN_FASTING_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        onNode(hasStartActivityClickAction(intent)).assertExists()
+    }
 
     @Test
     fun narrowCompact_showsOnlyTheClock() = render(110, 40, fastingFor(8)) {

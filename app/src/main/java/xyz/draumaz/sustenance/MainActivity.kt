@@ -24,8 +24,9 @@ import xyz.draumaz.sustenance.ui.theme.SustenanceTheme
 
 class MainActivity : ComponentActivity() {
 
-    // Deep-link target from a metric widget tap; consumed once navigation happens.
+    // Deep-link target from a widget tap; consumed once navigation happens.
     private var deepLinkMetric by mutableStateOf<String?>(null)
+    private var openFastingSettings by mutableStateOf(false)
     private var sharedImages by mutableStateOf<List<Uri>?>(null)
     private var shouldLog by mutableStateOf(value = false)
     // The dynamic-colour preference, resolved under the splash screen (see below).
@@ -68,9 +69,13 @@ class MainActivity : ComponentActivity() {
                             goalsRepo = app.goals,
                             settingsRepo = app.settings,
                             deepLinkMetric = deepLinkMetric,
+                            openFastingSettings = openFastingSettings,
                             sharedImageUris = sharedImages,
                             launchLog = shouldLog,
-                            onDeepLinkConsumed = { deepLinkMetric = null },
+                            onDeepLinkConsumed = {
+                                deepLinkMetric = null
+                                openFastingSettings = false
+                            },
                             onSharedImagesConsumed = { sharedImages = null },
                             onLogConsumed = { shouldLog = false }
                         )
@@ -95,6 +100,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
+        openFastingSettings = intent.action == ACTION_OPEN_FASTING_SETTINGS
         deepLinkMetric = intent.getStringExtra(EXTRA_METRIC)
 
         if (intent.action == ACTION_LOG) {
@@ -119,6 +125,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_METRIC = "xyz.draumaz.sustenance.extra.METRIC"
+        const val ACTION_OPEN_FASTING_SETTINGS = "xyz.draumaz.sustenance.action.OPEN_FASTING_SETTINGS"
         const val ACTION_LOG = "xyz.draumaz.sustenance.action.LOG"
         private const val STATE_DYNAMIC_COLOR = "xyz.draumaz.sustenance.state.DYNAMIC_COLOR"
     }
