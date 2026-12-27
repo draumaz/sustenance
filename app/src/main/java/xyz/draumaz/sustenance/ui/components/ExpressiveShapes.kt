@@ -62,21 +62,6 @@ object ExpressiveShapes {
     fun forKey(key: String): RoundedPolygon = cycle[Math.floorMod(abs(key.hashCode()), cycle.size)]
 }
 
-/** Strong tonal container + content pair cycled across grouped rows and cards. */
-@Composable
-fun expressiveContainerPair(index: Int): Pair<Color, Color> {
-    val cs = MaterialTheme.colorScheme
-    return when (Math.floorMod(index, 3)) {
-        0 -> cs.primaryContainer to cs.onPrimaryContainer
-        1 -> cs.secondaryContainer to cs.onSecondaryContainer
-        else -> cs.tertiaryContainer to cs.onTertiaryContainer
-    }
-}
-
-@Composable
-fun expressiveContainerPair(key: String): Pair<Color, Color> =
-    expressiveContainerPair(abs(key.hashCode()))
-
 /** An icon set inside one of the Material 3 Expressive shapes. */
 @Composable
 fun ShapeBadge(

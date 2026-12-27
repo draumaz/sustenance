@@ -7,7 +7,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
 import xyz.draumaz.sustenance.ui.components.ExpressiveShapes
 import xyz.draumaz.sustenance.ui.components.ShapeBadge
-import xyz.draumaz.sustenance.ui.components.expressiveContainerPair
 
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.animation.core.VisibilityThreshold
@@ -102,6 +101,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import xyz.draumaz.sustenance.util.AiAnalyzers
 import xyz.draumaz.sustenance.util.AiModelCatalog
 import xyz.draumaz.sustenance.util.AiProviders
@@ -324,7 +324,7 @@ fun SettingsScreen(
 
     val goalsSection: @Composable () -> Unit = {
         SectionLabel(stringResource(R.string.section_goals))
-        SettingsCard {
+        SettingsCard(SettingsGroup.Tracking) {
             SettingRow(
                 icon = Icons.Rounded.TrackChanges,
                 title = stringResource(R.string.daily_goals),
@@ -347,7 +347,7 @@ fun SettingsScreen(
 
     val loggingSection: @Composable () -> Unit = {
         SectionLabel(stringResource(R.string.section_logging))
-        SettingsCard {
+        SettingsCard(SettingsGroup.Logging) {
             val gramIncrementEnabled by vm.gramIncrementEnabled.collectAsStateWithLifecycle()
             val gramIncrement by vm.gramIncrement.collectAsStateWithLifecycle()
             var tempIncrement by remember { mutableStateOf<String?>(null) }
@@ -411,7 +411,7 @@ fun SettingsScreen(
 
     val fastingSection: @Composable () -> Unit = {
         SectionLabel(stringResource(R.string.section_fasting))
-        SettingsCard {
+        SettingsCard(SettingsGroup.Tracking) {
             val lastLogTimerEnabled by vm.lastLogTimerEnabled.collectAsStateWithLifecycle()
             ToggleRow(
                 icon = Icons.Rounded.History,
@@ -552,7 +552,7 @@ fun SettingsScreen(
 
     val notificationsSection: @Composable () -> Unit = {
         SectionLabel(stringResource(R.string.section_notifications))
-        SettingsCard {
+        SettingsCard(SettingsGroup.Tracking) {
             val caloricBalanceNotificationsSetting by vm.caloricBalanceNotificationsEnabled.collectAsStateWithLifecycle()
             val caloricBalanceNotificationsEnabled = caloricBalanceNotificationsSetting && notificationsAllowed
             ToggleRow(
@@ -595,7 +595,7 @@ fun SettingsScreen(
 
     val aiSection: @Composable () -> Unit = {
         SectionLabel(stringResource(R.string.section_ai))
-        SettingsCard {
+        SettingsCard(SettingsGroup.Logging) {
             val apiKeyEnabled by vm.apiKeyEnabled.collectAsStateWithLifecycle()
             val aiProviderId by vm.aiProvider.collectAsStateWithLifecycle()
             // Key, model and verification status all belong to the selected provider; every
@@ -876,7 +876,7 @@ fun SettingsScreen(
 
     val appSection: @Composable () -> Unit = {
         SectionLabel(stringResource(R.string.section_app))
-        SettingsCard {
+        SettingsCard(SettingsGroup.App) {
             ToggleRow(
                 icon = Icons.Rounded.Palette,
                 title = stringResource(R.string.dynamic_color),
@@ -911,7 +911,7 @@ fun SettingsScreen(
 
     val syncSection: @Composable () -> Unit = {
         SectionLabel(stringResource(R.string.section_sync_server))
-        SettingsCard {
+        SettingsCard(SettingsGroup.App) {
             val syncEnabled by vm.syncServerEnabled.collectAsStateWithLifecycle()
             val syncUrl by vm.syncServerUrl.collectAsStateWithLifecycle()
             val syncToken by vm.syncServerToken.collectAsStateWithLifecycle()
@@ -1266,7 +1266,7 @@ fun SettingsScreen(
 
     val aboutSection: @Composable () -> Unit = {
         SectionLabel(stringResource(R.string.section_about))
-        SettingsCard {
+        SettingsCard(SettingsGroup.App) {
             SettingRow(
                 painter = painterResource(R.drawable.draumaz),
                 title = "draumaz",
@@ -1509,14 +1509,30 @@ private fun SectionLabel(text: String) {
     )
 }
 
+// Each card supplies its group to every row, including those revealed by a switch.
+// The icon still selects the silhouette, so the same shape can appear in different groups.
+private enum class SettingsGroup { Tracking, Logging, App }
+
 @Composable
-private fun SettingsCard(content: @Composable () -> Unit) {
+private fun SettingsGroup.SettingBadge(icon: ImageVector) {
+    val colors = MaterialTheme.colorScheme
+    val (container, content) = when (this) {
+        // Some wallpaper palettes give primary and secondary containers the same tone and hue.
+        SettingsGroup.Tracking -> lerp(colors.primaryContainer, colors.primary, 0.2f) to colors.onPrimaryContainer
+        SettingsGroup.Logging -> colors.tertiaryContainer to colors.onTertiaryContainer
+        SettingsGroup.App -> colors.secondaryContainer to colors.onSecondaryContainer
+    }
+    ShapeBadge(icon, ExpressiveShapes.forKey(icon.name), size = 40.dp, container = container, content = content)
+}
+
+@Composable
+private fun SettingsCard(group: SettingsGroup, content: @Composable SettingsGroup.() -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
-        Column(Modifier.padding(vertical = 6.dp)) { content() }
+        Column(Modifier.padding(vertical = 6.dp)) { group.content() }
     }
 }
 
@@ -1582,7 +1598,7 @@ private fun RevealedRows(visible: Boolean, content: @Composable () -> Unit) {
  * click (firmer on, softer off) so the change is felt as well as seen.
  */
 @Composable
-private fun ToggleRow(
+private fun SettingsGroup.ToggleRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
@@ -1607,7 +1623,7 @@ private fun ToggleRow(
 }
 
 @Composable
-private fun SettingRow(
+private fun SettingsGroup.SettingRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
@@ -1625,8 +1641,7 @@ private fun SettingRow(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val (bg, fg) = expressiveContainerPair(icon.name)
-        ShapeBadge(icon, ExpressiveShapes.forKey(icon.name), size = 40.dp, container = bg, content = fg)
+        SettingBadge(icon)
         Spacer(Modifier.size(16.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
@@ -1640,7 +1655,7 @@ private fun SettingRow(
 }
 
 @Composable
-private fun WeightUnitRow(
+private fun SettingsGroup.WeightUnitRow(
     selected: WeightUnit,
     onSelect: (WeightUnit) -> Unit,
 ) {
@@ -1653,8 +1668,7 @@ private fun WeightUnitRow(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val (bg, fg) = expressiveContainerPair(Icons.Rounded.MonitorWeight.name)
-            ShapeBadge(Icons.Rounded.MonitorWeight, ExpressiveShapes.forKey(Icons.Rounded.MonitorWeight.name), size = 40.dp, container = bg, content = fg)
+            SettingBadge(Icons.Rounded.MonitorWeight)
             Spacer(Modifier.size(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
@@ -1692,7 +1706,7 @@ private fun WeightUnitRow(
 }
 
 @Composable
-private fun BingeCheckModeRow(
+private fun SettingsGroup.BingeCheckModeRow(
     selected: BingeCheckMode,
     onSelect: (BingeCheckMode) -> Unit,
 ) {
@@ -1705,8 +1719,7 @@ private fun BingeCheckModeRow(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val (bg, fg) = expressiveContainerPair(Icons.Rounded.Spa.name)
-            ShapeBadge(Icons.Rounded.Spa, ExpressiveShapes.forKey(Icons.Rounded.Spa.name), size = 40.dp, container = bg, content = fg)
+            SettingBadge(Icons.Rounded.Spa)
             Spacer(Modifier.size(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
