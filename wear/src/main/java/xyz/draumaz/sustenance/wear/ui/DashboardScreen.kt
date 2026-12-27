@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +36,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
@@ -180,10 +183,15 @@ private fun MetricRow(metric: WearMetric) {
             },
             label = "wear_metric_value",
         ) { current ->
-            Text(
+            // Wear Material Text doesn't expose autoSize. Keep the full phone-provided
+            // value, including the over-goal amount, on one line on small watches.
+            val title = MaterialTheme.typography.titleMedium
+            BasicText(
                 text = current,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                style = title.copy(color = MaterialTheme.colorScheme.onSurface),
+                autoSize = TextAutoSize.StepBased(1.sp, title.fontSize, 0.25.sp),
+                maxLines = 1,
+                softWrap = false,
             )
         }
         if (goal != null && goal > 0f) {

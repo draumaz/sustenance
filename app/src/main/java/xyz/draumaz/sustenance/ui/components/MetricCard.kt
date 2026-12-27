@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Icon
@@ -194,14 +195,20 @@ internal fun ProgressTile(
                     },
                     label = "tile_value"
                 ) { current ->
-                    FittedValue(
-                        current,
-                        MaterialTheme.typography.labelLarge.copy(
+                    // Size each animated value against the space left after the badge. A
+                    // fixed 12sp floor can push the over-goal amount onto a second line.
+                    val label = MaterialTheme.typography.labelLarge
+                    Text(
+                        text = current,
+                        style = label.copy(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = (-0.3).sp,
                             fontFeatureSettings = "tnum",
+                            lineHeight = (label.fontSize.value + 4).sp,
                         ),
-                        minimumSp = 12,
+                        autoSize = TextAutoSize.StepBased(1.sp, label.fontSize, 0.25.sp),
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
@@ -209,8 +216,7 @@ internal fun ProgressTile(
     }
 }
 
-// Measure each incoming/outgoing value independently. If even the smallest size
-// needs another line, let the card grow. Widening a pane restores the full size.
+// Detail headlines can grow to another line once they reach their minimum size.
 @Composable
 internal fun FittedValue(value: String, style: TextStyle, minimumSp: Int) {
     val measurer = rememberTextMeasurer()
