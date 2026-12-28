@@ -4,6 +4,7 @@ import com.google.android.gms.wearable.DataEventBuffer
 import com.google.android.gms.wearable.WearableListenerService
 import androidx.wear.tiles.TileService
 import xyz.draumaz.sustenance.wear.tile.MacroTileService
+import xyz.draumaz.sustenance.wear.tile.FastingTileService
 
 /**
  * Woken by Play services when the phone publishes a new snapshot, even with the app closed,
@@ -11,6 +12,9 @@ import xyz.draumaz.sustenance.wear.tile.MacroTileService
  */
 class DashboardListenerService : WearableListenerService() {
     override fun onDataChanged(dataEvents: DataEventBuffer) {
-        TileService.getUpdater(this).requestUpdate(MacroTileService::class.java)
+        val updater = TileService.getUpdater(this)
+        val paths = dataEvents.map { it.dataItem.uri.path }
+        if (DashboardStore.PATH_DASHBOARD in paths) updater.requestUpdate(MacroTileService::class.java)
+        if (DashboardStore.PATH_FASTING in paths) updater.requestUpdate(FastingTileService::class.java)
     }
 }

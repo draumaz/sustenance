@@ -1,0 +1,15 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp" android:height="180dp" android:viewportWidth="120" android:viewportHeight="180">
+    <group android:translateY="0">
+        <path android:fillColor="@color/widget_fasting_track" android:fillAlpha="0.32"
+            android:pathData="M12,18a2.3,2.3 0,1 1,0 4.6a2.3,2.3 0,1 1,0 -4.6M28,42a1.6,1.6 0,1 1,0 3.2a1.6,1.6 0,1 1,0 -3.2M52,7a2,2 0,1 1,0 4a2,2 0,1 1,0 -4M74,32a1.4,1.4 0,1 1,0 2.8a1.4,1.4 0,1 1,0 -2.8M94,16a2.5,2.5 0,1 1,0 5a2.5,2.5 0,1 1,0 -5M106,50a1.8,1.8 0,1 1,0 3.6a1.8,1.8 0,1 1,0 -3.6"/>
+    </group>
+    <group android:translateY="60">
+        <path android:fillColor="@color/widget_fasting_track" android:fillAlpha="0.32"
+            android:pathData="M12,18a2.3,2.3 0,1 1,0 4.6a2.3,2.3 0,1 1,0 -4.6M28,42a1.6,1.6 0,1 1,0 3.2a1.6,1.6 0,1 1,0 -3.2M52,7a2,2 0,1 1,0 4a2,2 0,1 1,0 -4M74,32a1.4,1.4 0,1 1,0 2.8a1.4,1.4 0,1 1,0 -2.8M94,16a2.5,2.5 0,1 1,0 5a2.5,2.5 0,1 1,0 -5M106,50a1.8,1.8 0,1 1,0 3.6a1.8,1.8 0,1 1,0 -3.6"/>
+    </group>
+    <group android:translateY="120">
+        <path android:fillColor="@color/widget_fasting_track" android:fillAlpha="0.32"
+            android:pathData="M12,18a2.3,2.3 0,1 1,0 4.6a2.3,2.3 0,1 1,0 -4.6M28,42a1.6,1.6 0,1 1,0 3.2a1.6,1.6 0,1 1,0 -3.2M52,7a2,2 0,1 1,0 4a2,2 0,1 1,0 -4M74,32a1.4,1.4 0,1 1,0 2.8a1.4,1.4 0,1 1,0 -2.8M94,16a2.5,2.5 0,1 1,0 5a2.5,2.5 0,1 1,0 -5M106,50a1.8,1.8 0,1 1,0 3.6a1.8,1.8 0,1 1,0 -3.6"/>
+    </group>
+</vector>

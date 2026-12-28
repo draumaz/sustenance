@@ -14,6 +14,7 @@ import xyz.draumaz.sustenance.SustenanceApp
 import xyz.draumaz.sustenance.data.Metric
 import xyz.draumaz.sustenance.data.MetricSummary
 import xyz.draumaz.sustenance.util.runCatchingCancellable
+import xyz.draumaz.sustenance.widget.readLastLog
 import java.time.LocalDate
 
 /**
@@ -28,6 +29,7 @@ object WearSync {
     private const val TAG = "WearSync"
 
     const val PATH_DASHBOARD = "/dashboard"
+    private const val PATH_FASTING = "/fasting"
     const val KEY_PAYLOAD = "payload"
 
     /** Message the watch sends when it opens with no (or stale) data. */
@@ -38,6 +40,16 @@ object WearSync {
         val app = context.applicationContext as SustenanceApp
         val manager = app.healthConnect
         if (!manager.isAvailable) return
+        // Fasts cross midnight and can be the only data available before breakfast.
+        // Publish independently so a missing daily dashboard cannot erase the timer.
+        val lastLog = readLastLog(app, app.settings.fastBreakingCalories.first())
+        if (lastLog != null) {
+            publish(context, PATH_FASTING, JSONObject()
+                .put("lastLog", lastLog.toEpochMilli())
+                .put("goalHours", app.settings.fastingGoalHours.first().toDouble())
+                .put("updatedAt", System.currentTimeMillis())
+                .toString())
+        }
         val goals = app.goals.goals.first()
         val isKeto = app.settings.ketoMode.first()
         // Same derived food goal the dashboard and widget show when a balance goal is set. Unlike
@@ -81,7 +93,11 @@ object WearSync {
             .put("metrics", metrics)
             .toString()
 
-        val request = PutDataMapRequest.create(PATH_DASHBOARD).apply {
+        publish(context, PATH_DASHBOARD, payload)
+    }
+
+    private suspend fun publish(context: Context, path: String, payload: String) {
+        val request = PutDataMapRequest.create(path).apply {
             dataMap.putString(KEY_PAYLOAD, payload)
         }.asPutDataRequest().setUrgent()
 
@@ -91,7 +107,7 @@ object WearSync {
             throw e
         } catch (e: Exception) {
             // No Play services or Wearable API on this phone: the watch simply stays as it was.
-            Log.w(TAG, "Couldn't publish the dashboard to Wear OS", e)
+            Log.w(TAG, "Couldn't publish $path to Wear OS", e)
         }
     }
 }

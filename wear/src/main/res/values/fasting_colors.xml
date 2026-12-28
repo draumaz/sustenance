@@ -1,0 +1,5 @@
+<resources>
+    <color name="widget_fasting_track">#191C1B</color>
+    <color name="widget_fasting_fill">#1F5245</color>
+    <color name="widget_fasting_text">#CDE8E0</color>
+</resources>

@@ -1,7 +1,6 @@
 package xyz.draumaz.sustenance.wear.data
 
 import android.content.Context
-import android.net.Uri
 import androidx.core.net.toUri
 import android.util.Log
 import com.google.android.gms.wearable.DataClient
@@ -68,31 +67,53 @@ object DashboardStore {
     private const val KEY_PAYLOAD = "payload"
     private const val PATH_REFRESH_REQUEST = "/refresh"
 
-    private val dashboardUri: Uri = "wear://*$PATH_DASHBOARD".toUri()
+    const val PATH_FASTING = "/fasting"
 
-    suspend fun load(context: Context): WearDashboard? = try {
-        val buffer = Wearable.getDataClient(context).getDataItems(dashboardUri).await()
+    suspend fun load(context: Context): WearDashboard? =
+        read(context, PATH_DASHBOARD, ::parse) { it.updatedAt }
+
+    suspend fun fasting(context: Context): WearFast? =
+        read(context, PATH_FASTING, { json ->
+            val obj = JSONObject(json)
+            val start = obj.optLong("lastLog")
+            val hours = obj.optDouble("goalHours")
+            if (start > 0 && hours.isFinite() && hours > 0) {
+                WearFast(Instant.ofEpochMilli(start), hours, Instant.ofEpochMilli(obj.getLong("updatedAt")))
+            } else null
+        }) { it.updatedAt }
+
+    private suspend fun <T> read(
+        context: Context,
+        path: String,
+        decode: (String) -> T?,
+        updatedAt: (T) -> Instant,
+    ): T? = try {
+        val buffer = Wearable.getDataClient(context).getDataItems("wear://*$path".toUri()).await()
         try {
             // One item per phone; the newest wins if the watch was ever paired to two.
             buffer.mapNotNull { item ->
-                DataMapItem.fromDataItem(item).dataMap.getString(KEY_PAYLOAD)?.let(::parse)
-            }.maxByOrNull { it.updatedAt }
+                DataMapItem.fromDataItem(item).dataMap.getString(KEY_PAYLOAD)?.let(decode)
+            }.maxByOrNull(updatedAt)
         } finally {
             buffer.release()
         }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Log.w(TAG, "Couldn't read the dashboard from the Data Layer", e)
+        Log.w(TAG, "Couldn't read $path from the Data Layer", e)
         null
     }
 
     /** Emits the current snapshot, then again whenever the phone publishes a new one. */
-    fun observe(context: Context): Flow<WearDashboard?> = callbackFlow {
+    fun observe(context: Context): Flow<WearDashboard?> = observe(context, PATH_DASHBOARD, ::load)
+
+    fun observeFast(context: Context): Flow<WearFast?> = observe(context, PATH_FASTING, ::fasting)
+
+    private fun <T> observe(context: Context, path: String, load: suspend (Context) -> T): Flow<T> = callbackFlow {
         val client = Wearable.getDataClient(context)
         val listener = DataClient.OnDataChangedListener { events ->
             val relevant = events.any {
-                it.type == DataEvent.TYPE_CHANGED && it.dataItem.uri.path == PATH_DASHBOARD
+                it.type == DataEvent.TYPE_CHANGED && it.dataItem.uri.path == path
             }
             events.release()
             if (relevant) launch { send(load(context)) }

@@ -119,7 +119,7 @@ class FastingWidget : GlanceAppWidget() {
  * read fails (returns null), so fall back to the last time the dashboard saw, which uses the
  * same threshold.
  */
-private suspend fun readLastLog(app: SustenanceApp, threshold: Int): Instant? {
+internal suspend fun readLastLog(app: SustenanceApp, threshold: Int): Instant? {
     val live = if (app.healthConnect.isAvailable) app.healthConnect.readLastFoodLogTime(threshold.toDouble()) else null
     return live ?: app.settings.getCachedLastLogTime()
 }

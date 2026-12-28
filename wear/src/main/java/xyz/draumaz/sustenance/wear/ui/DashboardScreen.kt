@@ -1,6 +1,7 @@
 package xyz.draumaz.sustenance.wear.ui
 
 import android.text.format.DateUtils
+import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
@@ -52,7 +53,11 @@ import xyz.draumaz.sustenance.wear.R
 import xyz.draumaz.sustenance.wear.data.DashboardStore
 import xyz.draumaz.sustenance.wear.data.WearDashboard
 import xyz.draumaz.sustenance.wear.data.WearMetric
+import xyz.draumaz.sustenance.wear.data.WearFast
 import java.text.NumberFormat
+import java.time.Instant
+import java.util.Date
+import kotlinx.coroutines.delay
 
 /** The phone widget's over-limit red, so "over" reads the same on both devices. */
 private val OverLimit = Color(0xFFAB6161)
@@ -81,11 +86,17 @@ fun DashboardScreen(focus: MetricFocus? = null, onFocusHandled: () -> Unit = {})
         DashboardStore.observe(context).collect { value = LoadState.Loaded(it) }
     }
 
+    val fast by produceState<WearFast?>(null) {
+        DashboardStore.observeFast(context).collect { value = it }
+    }
+
     // Nothing yet, or yesterday's snapshot: nudge the phone. Opening the app is the moment the
     // user wants current numbers, and the phone's own refresh may be up to 30 minutes away.
     val loaded = state as? LoadState.Loaded
-    LaunchedEffect(loaded?.dashboard?.isToday) {
-        if (loaded != null && loaded.dashboard?.isToday != true) DashboardStore.requestRefresh(context)
+    LaunchedEffect(loaded?.dashboard?.isToday, focus) {
+        if (loaded != null && (loaded.dashboard?.isToday != true || focus?.key == "fasting")) {
+            DashboardStore.requestRefresh(context)
+        }
     }
 
     val listState = rememberTransformingLazyColumnState()
@@ -94,7 +105,8 @@ fun DashboardScreen(focus: MetricFocus? = null, onFocusHandled: () -> Unit = {})
     val metricKeys = loaded?.dashboard?.metrics?.map { it.key }
     LaunchedEffect(focus, metricKeys) {
         if (focus == null || loaded == null) return@LaunchedEffect
-        val index = metricKeys?.indexOf(focus.key) ?: -1
+        // The fasting row follows the metrics (or the single waiting-for-phone row).
+        val index = if (focus.key == "fasting") metricKeys?.size ?: 1 else metricKeys?.indexOf(focus.key) ?: -1
         if (index >= 0) {
             if (focus.animate) {
                 listState.animateScrollToItem(index + 1)
@@ -132,13 +144,47 @@ fun DashboardScreen(focus: MetricFocus? = null, onFocusHandled: () -> Unit = {})
                                 }
                             } else {
                                 items(dashboard.current(), key = { it.key }) { MetricRow(it) }
-                                item { UpdatedFooter(dashboard) }
                             }
+                            item(key = "fasting") { FastingRow(fast) }
+                            if (dashboard != null) item { UpdatedFooter(dashboard) }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FastingRow(fast: WearFast?) {
+    val clock = DateFormat.getTimeFormat(LocalContext.current)
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .background(Color(0xff093b3c), RoundedCornerShape(20.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(stringResource(R.string.fasting), style = MaterialTheme.typography.labelMedium)
+        if (fast == null) {
+            Text(stringResource(R.string.fasting_waiting), style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center)
+            return@Column
+        }
+        val now by produceState(Instant.now(), fast) {
+            while (true) {
+                value = Instant.now()
+                delay(60_000L - fast.elapsed(value).toMillis() % 60_000L)
+            }
+        }
+        Text(fast.clock(now), style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.fasting_since, clock.format(Date.from(fast.start))),
+            style = MaterialTheme.typography.bodySmall)
+        Text(
+            if (now >= fast.goal) stringResource(R.string.fasting_reached)
+            else stringResource(R.string.fasting_by, clock.format(Date.from(fast.goal))),
+            style = MaterialTheme.typography.bodySmall,
+            color = Color(0xff98f5d6),
+        )
     }
 }
 

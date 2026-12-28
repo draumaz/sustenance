@@ -42,16 +42,31 @@
                 android:resource="@drawable/tile_preview" />
         </service>
 
+        <service
+            android:name=".tile.FastingTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_foreground"
+            android:label="@string/fasting_tile_label"
+            android:description="@string/fasting_tile_description"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@drawable/fasting_tile_preview" />
+        </service>
+
         <!-- Re-renders the tile when the phone publishes a new snapshot -->
         <service
             android:name=".data.DashboardListenerService"
             android:exported="true">
             <intent-filter>
                 <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
-                <data
-                    android:host="*"
-                    android:path="/dashboard"
-                    android:scheme="wear" />
+                <data android:scheme="wear" />
+                <data android:host="*" />
+                <data android:path="/dashboard" />
+                <data android:path="/fasting" />
             </intent-filter>
         </service>
     </application>

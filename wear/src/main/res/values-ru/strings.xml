@@ -9,4 +9,16 @@
     <string name="goal">Цель %1$s %2$s</string>
     <string name="updated">Обновлено %1$s</string>
     <string name="updated_just_now">Обновлено только что</string>
+    <string name="fasting_tile_label">Голодание Sustenance</string>
+    <string name="fasting_tile_description">Время голодания и прогресс до цели.</string>
+    <string name="fasting">Голодание</string>
+    <string name="fasting_reached">Цель достигнута</string>
+    <string name="fasting_since">С %1$s</string>
+    <string name="fasting_by">Цель в %1$s</string>
+    <string name="fasting_waiting">Откройте Sustenance на телефоне для синхронизации голодания.</string>
+    <string name="widget_fasting_goal_by">Цель %1$s ч к %2$s</string>
+    <string name="time_since_last_ate">Время голодания</string>
+    <string name="fasting_day">д</string>
+    <string name="fasting_hour">ч</string>
+    <string name="fasting_minute">м</string>
 </resources>

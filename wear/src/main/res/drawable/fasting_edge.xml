@@ -1,0 +1,34 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="180dp" android:viewportWidth="24" android:viewportHeight="180">
+    <!-- Three repeats of the phone widget's wave. The tile shows two and moves up by one. -->
+    <group android:name="period">
+        <path android:fillColor="@color/widget_fasting_fill" android:fillAlpha="0.32"
+            android:pathData="M0,0H10.85C10.85,10.93 7.75,19.07 7.75,30S10.85,49.07 10.85,60H0Z"/>
+        <path android:fillColor="@color/widget_fasting_fill"
+            android:pathData="M0,0H6.65C6.65,10.93 9.35,19.07 9.35,30S6.65,49.07 6.65,60H0Z"/>
+        <path android:fillColor="@color/widget_fasting_fill" android:fillAlpha="0.78"
+            android:pathData="M14,5a2.1,2.1 0,1 1,0 4.2a2.1,2.1 0,1 1,0 -4.2M11,22a2,2 0,1 1,0 4a2,2 0,1 1,0 -4M18,32a1.2,1.2 0,1 1,0 2.4a1.2,1.2 0,1 1,0 -2.4M13,48a1.6,1.6 0,1 1,0 3.2a1.6,1.6 0,1 1,0 -3.2"/>
+        <path android:fillColor="@color/widget_fasting_track" android:fillAlpha="0.32"
+            android:pathData="M4,14a1.4,1.4 0,1 1,0 2.8a1.4,1.4 0,1 1,0 -2.8M6,39a1.1,1.1 0,1 1,0 2.2a1.1,1.1 0,1 1,0 -2.2"/>
+    </group>
+    <group android:translateY="60">
+        <path android:fillColor="@color/widget_fasting_fill" android:fillAlpha="0.32"
+            android:pathData="M0,0H10.85C10.85,10.93 7.75,19.07 7.75,30S10.85,49.07 10.85,60H0Z"/>
+        <path android:fillColor="@color/widget_fasting_fill"
+            android:pathData="M0,0H6.65C6.65,10.93 9.35,19.07 9.35,30S6.65,49.07 6.65,60H0Z"/>
+        <path android:fillColor="@color/widget_fasting_fill" android:fillAlpha="0.78"
+            android:pathData="M14,5a2.1,2.1 0,1 1,0 4.2a2.1,2.1 0,1 1,0 -4.2M11,22a2,2 0,1 1,0 4a2,2 0,1 1,0 -4M18,32a1.2,1.2 0,1 1,0 2.4a1.2,1.2 0,1 1,0 -2.4M13,48a1.6,1.6 0,1 1,0 3.2a1.6,1.6 0,1 1,0 -3.2"/>
+        <path android:fillColor="@color/widget_fasting_track" android:fillAlpha="0.32"
+            android:pathData="M4,14a1.4,1.4 0,1 1,0 2.8a1.4,1.4 0,1 1,0 -2.8M6,39a1.1,1.1 0,1 1,0 2.2a1.1,1.1 0,1 1,0 -2.2"/>
+    </group>
+    <group android:translateY="120">
+        <path android:fillColor="@color/widget_fasting_fill" android:fillAlpha="0.32"
+            android:pathData="M0,0H10.85C10.85,10.93 7.75,19.07 7.75,30S10.85,49.07 10.85,60H0Z"/>
+        <path android:fillColor="@color/widget_fasting_fill"
+            android:pathData="M0,0H6.65C6.65,10.93 9.35,19.07 9.35,30S6.65,49.07 6.65,60H0Z"/>
+        <path android:fillColor="@color/widget_fasting_fill" android:fillAlpha="0.78"
+            android:pathData="M14,5a2.1,2.1 0,1 1,0 4.2a2.1,2.1 0,1 1,0 -4.2M11,22a2,2 0,1 1,0 4a2,2 0,1 1,0 -4M18,32a1.2,1.2 0,1 1,0 2.4a1.2,1.2 0,1 1,0 -2.4M13,48a1.6,1.6 0,1 1,0 3.2a1.6,1.6 0,1 1,0 -3.2"/>
+        <path android:fillColor="@color/widget_fasting_track" android:fillAlpha="0.32"
+            android:pathData="M4,14a1.4,1.4 0,1 1,0 2.8a1.4,1.4 0,1 1,0 -2.8M6,39a1.1,1.1 0,1 1,0 2.2a1.1,1.1 0,1 1,0 -2.2"/>
+    </group>
+</vector>

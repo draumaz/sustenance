@@ -11,4 +11,16 @@
     <!-- e.g. "Updated 5 minutes ago" -->
     <string name="updated">Updated %1$s</string>
     <string name="updated_just_now">Updated just now</string>
+    <string name="fasting_tile_label">Sustenance fasting</string>
+    <string name="fasting_tile_description">Elapsed time and progress toward your fasting goal.</string>
+    <string name="fasting">Fasting</string>
+    <string name="fasting_reached">Goal reached</string>
+    <string name="fasting_since">Since %1$s</string>
+    <string name="fasting_by">Goal at %1$s</string>
+    <string name="fasting_waiting">Open Sustenance on your phone to sync your fast.</string>
+    <string name="widget_fasting_goal_by">Goal %1$sh by %2$s</string>
+    <string name="time_since_last_ate">Time fasting</string>
+    <string name="fasting_day">d</string>
+    <string name="fasting_hour">h</string>
+    <string name="fasting_minute">m</string>
 </resources>

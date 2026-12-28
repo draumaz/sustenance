@@ -301,7 +301,7 @@ private fun withAlpha(argb: Int, alpha: Float): Int =
     (argb and 0x00FFFFFF) or ((alpha * 255).toInt() shl 24)
 
 /** Launches the app; with [metricKey], scrolled to that metric's row. */
-private fun openAppClickable(context: Context, metricKey: String? = null): ModifiersBuilders.Clickable {
+internal fun openAppClickable(context: Context, metricKey: String? = null): ModifiersBuilders.Clickable {
     val activity = ActionBuilders.AndroidActivity.Builder()
         .setPackageName(context.packageName)
         .setClassName(MainActivity::class.java.name)

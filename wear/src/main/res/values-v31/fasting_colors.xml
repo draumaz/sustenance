@@ -1,0 +1,5 @@
+<resources>
+    <color name="widget_fasting_track">@android:color/system_neutral1_900</color>
+    <color name="widget_fasting_fill">@android:color/system_accent1_700</color>
+    <color name="widget_fasting_text">@android:color/system_accent1_100</color>
+</resources>

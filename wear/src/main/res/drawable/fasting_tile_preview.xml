@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="192dp" android:height="192dp"
+    android:viewportWidth="192" android:viewportHeight="192">
+    <path android:fillColor="@color/widget_fasting_track" android:pathData="M96,0a96,96 0,1 1,0 192a96,96 0,1 1,0 -192"/>
+    <group>
+        <clip-path android:pathData="M96,0a96,96 0,1 1,0 192a96,96 0,1 1,0 -192"/>
+        <path android:fillColor="@color/widget_fasting_fill"
+            android:pathData="M0,0H113C113,18 117,30 117,48S113,78 113,96S117,126 117,144S113,174 113,192H0Z"/>
+        <path android:fillColor="@color/widget_fasting_fill" android:fillAlpha="0.8"
+            android:pathData="M126,31a3,3 0,1 1,0 6a3,3 0,1 1,0 -6M132,58a2,2 0,1 1,0 4a2,2 0,1 1,0 -4M122,132a4,4 0,1 1,0 8a4,4 0,1 1,0 -8M137,146a2,2 0,1 1,0 4a2,2 0,1 1,0 -4"/>
+        <!-- Sample elapsed time in the tile picker. -->
+        <path android:strokeWidth="4" android:strokeColor="@color/widget_fasting_text"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M36,106Q49,106 49,92A7,7 0,1 0,42 99Q49,99 49,92M58,84v22M58,98q0,-8 6,-8t6,8v8M88,86q14,-6 14,4q0,5 -9,5q10,0 10,6q0,8 -15,4M124,85q-14,0 -14,14a7,7 0,1 0,7 -7q-7,0 -7,7M133,91v15M133,97q0,-6 5,-6t5,6v9M143,97q0,-6 5,-6t5,6v9"/>
+    </group>
+</vector>
