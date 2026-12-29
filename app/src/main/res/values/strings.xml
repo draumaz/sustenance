@@ -167,9 +167,8 @@
     <string name="notification_channel_caloric_balance">Caloric balance</string>
     <string name="time_since_last_ate">Time fasting</string>
     <string name="hour_minute_format">%1$dh %2$dm</string>
-    <string name="enable_food_logging">Log food from photos</string>
-    <string name="food_logging_summary">Needs a Gemini API key from Google AI Studio</string>
-    <string name="food_logging_needs_key">Add your API key below to start logging</string>
+    <string name="enable_food_logging">Use AI for food logging</string>
+    <string name="food_logging_needs_key">Add a key for meal analysis and missing nutrients. Label and barcode scans work without one.</string>
     <string name="api_key">API key</string>
     <string name="hide_api_key">Hide API key</string>
     <string name="show_api_key">Show API key</string>
@@ -183,7 +182,6 @@
     <string name="provider_openrouter">OpenRouter</string>
     <string name="provider_openai">OpenAI</string>
     <string name="provider_anthropic">Anthropic</string>
-    <string name="ai_food_logging_summary">Needs an API key from the chosen provider</string>
     <string name="ai_key_privacy_note">Your photos and prompts are sent to the chosen provider under its terms.</string>
     <string name="ai_model">Model</string>
     <string name="key_placeholder_aistudio">AQ.</string>
@@ -293,7 +291,7 @@
     <string name="search_history">Search history</string>
     <string name="log">Log</string>
 
-    <string name="api_key_missing">Add a Gemini API key first.</string>
+    <string name="api_key_missing">Add an API key for your AI provider.</string>
     <string name="api_key_invalid">Couldn\'t verify that API key.</string>
     <string name="gemini_quota_reached">You\'ve reached today\'s free Gemini limit. Try again tomorrow, or pick another model in Settings.</string>
     <string name="gemini_model_busy">Google\'s Gemini model is busy right now. Try again shortly, or pick another model in Settings.</string>
@@ -376,4 +374,21 @@
     <string name="sync_server_sync_goals_summary">Keep your calorie, macro, and micronutrient targets in sync across devices</string>
     <string name="sync_server_sync_settings">Sync app settings</string>
     <string name="sync_server_sync_settings_summary">Sync preferences, fasting rules, and pinned foods (API keys stay on-device)</string>
+    <string name="barcode_lookup">Barcode suggestions</string>
+    <string name="barcode_lookup_summary">Look up barcodes automatically on Open Food Facts. Only the code is sent, never the camera image.</string>
+    <string name="scan_label_source">Scanned from label</string>
+    <string name="scan_off_source">Product data from Open Food Facts · ODbL</string>
+    <string name="scan_history_source">Previously logged</string>
+    <string name="scan_estimated">%1$s estimated %2$s</string>
+    <string name="scan_missing">Blank nutrients are unknown. Enter a value or leave them out.</string>
+    <string name="scan_no_ai">Try a clear US Nutrition Facts label or enable AI in Settings for other foods.</string>
+    <string name="scan_label_name">Nutrition label</string>
+    <string name="scan_lookup">Looking up barcode…</string>
+    <string name="scan_miss">No match. Try a photo of the nutrition label.</string>
+    <string name="scan_offline">Lookup unavailable. You can still scan the label.</string>
+    <string name="scan_product_detail">%1$s kcal · %2$s · Open Food Facts</string>
+    <string name="scan_label_detail">%1$s kcal · %2$s · Nutrition Facts</string>
+    <string name="scan_portion">Check the portion in grams before logging.</string>
+    <string name="scan_review">Review</string>
+    <string name="scan_ai_notice">AI can receive photos and meal details when a label is unreadable or nutrients are missing.</string>
 </resources>

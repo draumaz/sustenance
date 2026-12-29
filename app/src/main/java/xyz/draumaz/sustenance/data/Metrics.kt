@@ -101,18 +101,19 @@ enum class Metric(
             /** Net Carb mode: the carb goal and [currentTotals] count carbs minus fiber. */
             netCarbs: Boolean = false,
         ): Judgement {
-            val carbs = if (netCarbs) (nutrients.carbs - nutrients.fiber).coerceAtLeast(0.0) else nutrients.carbs
+            val carbs = if (netCarbs) nutrients.fiber?.let { (nutrients.carbs - it).coerceAtLeast(0.0) } else nutrients.carbs
             val metricsToCheck = listOf(
                 Metric.TOTAL_CALORIES to nutrients.calories.toFloat(),
-                Metric.CARBS to carbs.toFloat(),
+                Metric.CARBS to carbs?.toFloat(),
                 Metric.FAT to nutrients.fat.toFloat(),
-                Metric.SATURATED_FAT to nutrients.saturatedFat.toFloat(),
-                Metric.SODIUM to nutrients.sodium.toFloat(),
-                Metric.SUGAR to nutrients.sugar.toFloat()
+                Metric.SATURATED_FAT to nutrients.saturatedFat?.toFloat(),
+                Metric.SODIUM to nutrients.sodium?.toFloat(),
+                Metric.SUGAR to nutrients.sugar?.toFloat()
             )
 
             var isNegative = false
             for ((metric, value) in metricsToCheck) {
+                if (value == null) continue
                 val current = currentTotals[metric] ?: 0f
                 val goal = goals[metric] ?: continue
                 if (goal <= 0f) continue

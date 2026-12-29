@@ -110,6 +110,13 @@ class SettingsRepository(private val context: Context) {
     private val judgementalModeKey = booleanPreferencesKey("judgemental_mode")
     private val bingeCheckModeKey = stringPreferencesKey("binge_check_mode")
     private val bingeCheckEnabledKey = booleanPreferencesKey("binge_check_enabled")
+    // Barcode requests are a per-device network preference.
+    private val barcodeKey = booleanPreferencesKey("barcode_lookup")
+    val barcodeLookup = context.settingsDataStore.data.map { it[barcodeKey] ?: true }
+    suspend fun setBarcodeLookup(enabled: Boolean) {
+        context.settingsDataStore.edit { it[barcodeKey] = enabled }
+    }
+
     private val alwaysBatchKey = booleanPreferencesKey("always_batch")
     private val gramIncrementEnabledKey = booleanPreferencesKey("gram_increment_enabled")
     private val gramIncrementKey = androidx.datastore.preferences.core.intPreferencesKey("gram_increment")

@@ -60,6 +60,8 @@ import xyz.draumaz.sustenance.R
 import xyz.draumaz.sustenance.data.GoalCatalog
 import xyz.draumaz.sustenance.data.Metric
 import xyz.draumaz.sustenance.util.FoodNutrients
+import xyz.draumaz.sustenance.util.FoodSource
+import xyz.draumaz.sustenance.util.Supplement
 import java.time.Instant
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -84,8 +86,8 @@ private fun emphasizeAmounts(text: String, color: Color) = buildAnnotatedString 
     append(text, last, text.length)
 }
 
-private fun formatTargetPercentage(value: Double, goal: Float?): String? {
-    if (goal == null || goal <= 0f) return null
+private fun formatTargetPercentage(value: Double?, goal: Float?): String? {
+    if (value == null || goal == null || goal <= 0f) return null
     val pct = (value / goal * 100.0)
     return when {
         pct <= 0.0 -> "0"
@@ -127,8 +129,9 @@ fun FoodReviewDialog(
         servingSize.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 } ?: 100.0
     }
 
-    fun safeParse(s: String): Double? = s.replace(',', '.').toDoubleOrNull()
-    fun format(d: Double): String {
+    fun safeParse(s: String): Double? = s.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
+    fun format(d: Double?): String {
+        if (d == null) return ""
         return if ((d % 1.0) == 0.0) d.toInt().toString() else String.format(Locale.US, "%.1f", d)
     }
 
@@ -137,14 +140,14 @@ fun FoodReviewDialog(
     val stepGrams = gramIncrement?.takeIf { gramIncrementEnabled }?.toDouble() ?: baseGrams
     var quantityText by remember(nutrients) { mutableStateOf(format(currentGrams)) }
 
-    val calBase = remember(nutrients) { mutableDoubleStateOf(nutrients.calories) }
-    val protBase = remember(nutrients) { mutableDoubleStateOf(nutrients.protein) }
-    val carbBase = remember(nutrients) { mutableDoubleStateOf(nutrients.carbs) }
-    val fatBase = remember(nutrients) { mutableDoubleStateOf(nutrients.fat) }
-    val satFatBase = remember(nutrients) { mutableDoubleStateOf(nutrients.saturatedFat) }
-    val fiberBase = remember(nutrients) { mutableDoubleStateOf(nutrients.fiber) }
-    val sugarBase = remember(nutrients) { mutableDoubleStateOf(nutrients.sugar) }
-    val sodiumBase = remember(nutrients) { mutableDoubleStateOf(nutrients.sodium) }
+    val calBase = remember(nutrients) { mutableStateOf<Double?>(nutrients.calories) }
+    val protBase = remember(nutrients) { mutableStateOf<Double?>(nutrients.protein) }
+    val carbBase = remember(nutrients) { mutableStateOf<Double?>(nutrients.carbs) }
+    val fatBase = remember(nutrients) { mutableStateOf<Double?>(nutrients.fat) }
+    val satFatBase = remember(nutrients) { mutableStateOf<Double?>(nutrients.saturatedFat) }
+    val fiberBase = remember(nutrients) { mutableStateOf<Double?>(nutrients.fiber) }
+    val sugarBase = remember(nutrients) { mutableStateOf<Double?>(nutrients.sugar) }
+    val sodiumBase = remember(nutrients) { mutableStateOf<Double?>(nutrients.sodium) }
 
     var cal by remember(nutrients) { mutableStateOf(format(nutrients.calories)) }
     var prot by remember(nutrients) { mutableStateOf(format(nutrients.protein)) }
@@ -158,17 +161,17 @@ fun FoodReviewDialog(
     var showConfirmationDialog by remember { mutableStateOf(false) }
     var showExplanation by remember { mutableStateOf(false) }
 
-    val currentNutrients = FoodNutrients(
+    val currentNutrients = nutrients.copy(
         foodItem = foodItem,
         servingSize = "${currentGrams.roundToInt()}g",
         calories = safeParse(cal) ?: 0.0,
         protein = safeParse(prot) ?: 0.0,
         carbs = safeParse(carb) ?: 0.0,
         fat = safeParse(fat) ?: 0.0,
-        saturatedFat = safeParse(satFat) ?: 0.0,
-        fiber = safeParse(fiber) ?: 0.0,
-        sugar = safeParse(sugar) ?: 0.0,
-        sodium = safeParse(sodium) ?: 0.0
+        saturatedFat = safeParse(satFat),
+        fiber = safeParse(fiber),
+        sugar = safeParse(sugar),
+        sodium = safeParse(sodium)
     )
 
     val judgement = remember(currentNutrients, currentTotals, goals, netCarbs) {
@@ -178,15 +181,15 @@ fun FoodReviewDialog(
     fun scaleNutrients(newGrams: Double) {
         if (baseGrams <= 0) return
         val ratio = newGrams / baseGrams
-        val s = { base: Double -> format(base * ratio) }
-        cal = s(calBase.doubleValue)
-        prot = s(protBase.doubleValue)
-        carb = s(carbBase.doubleValue)
-        fat = s(fatBase.doubleValue)
-        satFat = s(satFatBase.doubleValue)
-        fiber = s(fiberBase.doubleValue)
-        sugar = s(sugarBase.doubleValue)
-        sodium = s(sodiumBase.doubleValue)
+        val s = { base: Double? -> format(base?.times(ratio)) }
+        cal = s(calBase.value)
+        prot = s(protBase.value)
+        carb = s(carbBase.value)
+        fat = s(fatBase.value)
+        satFat = s(satFatBase.value)
+        fiber = s(fiberBase.value)
+        sugar = s(sugarBase.value)
+        sodium = s(sodiumBase.value)
     }
 
     // Keep quantityText in sync when currentGrams is changed via buttons, but don't stomp on decimal typing.
@@ -370,15 +373,35 @@ fun FoodReviewDialog(
     // Nutrition Facts Label
     val label: @Composable () -> Unit = {
         val ratio = if (baseGrams > 0) currentGrams / baseGrams else 1.0
-        val updateBase = { base: MutableDoubleState, newValue: String ->
-            safeParse(newValue)?.let { num ->
-                if (ratio > 0) base.doubleValue = num / ratio else base.doubleValue = num
-            }
-            Unit
+        val updateBase = { base: MutableState<Double?>, newValue: String ->
+            base.value = safeParse(newValue)?.let { if (ratio > 0) it / ratio else it }
         }
 
         val getGoal = { m: Metric -> goals[m] ?: GoalCatalog.defaults[m] ?: 0f }
 
+        val source = when (nutrients.source) {
+            FoodSource.LABEL -> stringResource(R.string.scan_label_source)
+            FoodSource.OPEN_FOOD_FACTS -> stringResource(R.string.scan_off_source)
+            FoodSource.HISTORY -> stringResource(R.string.scan_history_source)
+            FoodSource.AI -> estimateAuthor
+        }
+        Text(source, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        if (nutrients.checkPortion) Text(stringResource(R.string.scan_portion), style = MaterialTheme.typography.bodySmall)
+        if (nutrients.estimated.isNotEmpty()) {
+            val names = nutrients.estimated.map {
+                stringResource(when (it) {
+                    Supplement.FIBER -> R.string.nutrition_fiber
+                    Supplement.SUGAR -> R.string.nutrition_sugars
+                    Supplement.SATURATED_FAT -> R.string.metric_saturated_fat
+                    Supplement.SODIUM -> R.string.nutrition_sodium
+                })
+            }
+            Text(stringResource(R.string.scan_estimated, estimateAuthor, names.joinToString()),
+                style = MaterialTheme.typography.bodySmall)
+        }
+        if (listOf(fiber, sugar, sodium, satFat).any { it.isBlank() }) {
+            Text(stringResource(R.string.scan_missing), style = MaterialTheme.typography.bodySmall)
+        }
         NutritionFactsLabel(
             currentGrams = currentGrams,
             cal = cal,
@@ -388,28 +411,31 @@ fun FoodReviewDialog(
             fatPercentage = formatTargetPercentage(safeParse(fat) ?: 0.0, getGoal(Metric.FAT)),
             satFat = satFat,
             onSatFatChange = { s -> satFat = s; updateBase(satFatBase, s) },
-            satFatPercentage = formatTargetPercentage(safeParse(satFat) ?: 0.0, getGoal(Metric.SATURATED_FAT)),
+            satFatPercentage = formatTargetPercentage(safeParse(satFat), getGoal(Metric.SATURATED_FAT)),
             carb = carb,
             onCarbChange = { s -> carb = s; updateBase(carbBase, s) },
             carbPercentage = formatTargetPercentage(safeParse(carb) ?: 0.0, getGoal(Metric.CARBS)),
             fiber = fiber,
             onFiberChange = { s -> fiber = s; updateBase(fiberBase, s) },
-            fiberPercentage = formatTargetPercentage(safeParse(fiber) ?: 0.0, getGoal(Metric.FIBER)),
+            fiberPercentage = formatTargetPercentage(safeParse(fiber), getGoal(Metric.FIBER)),
             sugar = sugar,
             onSugarChange = { s -> sugar = s; updateBase(sugarBase, s) },
-            sugarPercentage = formatTargetPercentage(safeParse(sugar) ?: 0.0, getGoal(Metric.SUGAR)),
+            sugarPercentage = formatTargetPercentage(safeParse(sugar), getGoal(Metric.SUGAR)),
             prot = prot,
             onProtChange = { s -> prot = s; updateBase(protBase, s) },
             protPercentage = formatTargetPercentage(safeParse(prot) ?: 0.0, getGoal(Metric.PROTEIN)),
             sodium = sodium,
             onSodiumChange = { s -> sodium = s; updateBase(sodiumBase, s) },
-            sodiumPercentage = formatTargetPercentage(safeParse(sodium) ?: 0.0, getGoal(Metric.SODIUM)),
+            sodiumPercentage = formatTargetPercentage(safeParse(sodium), getGoal(Metric.SODIUM)),
             modifier = Modifier.fillMaxWidth()
         )
     }
 
     val logButton: @Composable (Modifier) -> Unit = { modifier ->
         Button(
+            enabled = foodItem.isNotBlank() && currentGrams > 0 &&
+                listOf(cal, prot, carb, fat).all { safeParse(it) != null } &&
+                listOf(fiber, sugar, satFat, sodium).all { it.isBlank() || safeParse(it) != null },
             onClick = onLogClick,
             modifier = modifier,
             shape = RoundedCornerShape(12.dp)

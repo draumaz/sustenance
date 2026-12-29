@@ -47,7 +47,7 @@ private val LedgerMetrics = listOf(
 
 /** A food's (or a period's summed) values in [LedgerMetrics] order. */
 fun FoodNutrients.ledgerValues(): List<Double> =
-    listOf(protein, carbs, fat, fiber, sugar, saturatedFat, sodium)
+    listOf(protein, carbs, fat, fiber ?: 0.0, sugar ?: 0.0, saturatedFat ?: 0.0, sodium ?: 0.0)
 
 /** Space between columns: room for the totals' units, which hang into it (see [LedgerTotals]). */
 private val ColumnGap = 12.dp

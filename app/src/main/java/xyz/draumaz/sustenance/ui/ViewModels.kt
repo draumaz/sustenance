@@ -355,6 +355,11 @@ class SettingsViewModel(
     val lastLogTimerEnabled = repository.lastLogTimerEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val judgementalMode = repository.judgementalMode.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val bingeCheckMode = repository.bingeCheckMode.stateIn(viewModelScope, SharingStarted.Eagerly, BingeCheckMode.GENTLE)
+    val barcodeLookup = repository.barcodeLookup.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    fun setBarcodeLookup(enabled: Boolean) {
+        viewModelScope.launch { repository.setBarcodeLookup(enabled) }
+    }
+
     val alwaysBatch = repository.alwaysBatch.stateIn(viewModelScope, SharingStarted.Eagerly, true)
     val gramIncrementEnabled = repository.gramIncrementEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val gramIncrement = repository.gramIncrement.stateIn(viewModelScope, SharingStarted.Eagerly, null)

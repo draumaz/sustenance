@@ -22,6 +22,7 @@ import androidx.health.connect.client.units.Energy
 import androidx.health.connect.client.units.Mass
 import java.util.UUID
 import xyz.draumaz.sustenance.util.FoodNutrients
+import xyz.draumaz.sustenance.util.FoodSource
 import xyz.draumaz.sustenance.R
 import xyz.draumaz.sustenance.util.runCatchingCancellable
 import kotlinx.coroutines.CancellationException
@@ -149,10 +150,10 @@ class HealthConnectManager(internal val context: Context) {
             protein = Mass.grams((nutrients.protein * servingCount).coerceAtLeast(0.0)),
             totalCarbohydrate = Mass.grams((nutrients.carbs * servingCount).coerceAtLeast(0.0)),
             totalFat = Mass.grams((nutrients.fat * servingCount).coerceAtLeast(0.0)),
-            dietaryFiber = Mass.grams((nutrients.fiber * servingCount).coerceAtLeast(0.0)),
-            sugar = Mass.grams((nutrients.sugar * servingCount).coerceAtLeast(0.0)),
-            saturatedFat = Mass.grams((nutrients.saturatedFat * servingCount).coerceAtLeast(0.0)),
-            sodium = Mass.milligrams((nutrients.sodium * servingCount).coerceAtLeast(0.0)),
+            dietaryFiber = nutrients.fiber?.let { Mass.grams((it * servingCount).coerceAtLeast(0.0)) },
+            sugar = nutrients.sugar?.let { Mass.grams((it * servingCount).coerceAtLeast(0.0)) },
+            saturatedFat = nutrients.saturatedFat?.let { Mass.grams((it * servingCount).coerceAtLeast(0.0)) },
+            sodium = nutrients.sodium?.let { Mass.milligrams((it * servingCount).coerceAtLeast(0.0)) },
             metadata = Metadata.manualEntry(
                 clientRecordId = "sustenance:${UUID.randomUUID()}",
                 clientRecordVersion = 1L,
@@ -623,7 +624,7 @@ class HealthConnectManager(internal val context: Context) {
                     timestamp = r.startTime,
                     accentColor = Metric.computeFoodAccentColor(
                         nutrients.calories, nutrients.protein, nutrients.carbs,
-                        nutrients.fat, nutrients.sugar, nutrients.sodium
+                        nutrients.fat, nutrients.sugar ?: 0.0, nutrients.sodium ?: 0.0
                     )
                 )
             }
@@ -732,16 +733,17 @@ class HealthConnectManager(internal val context: Context) {
         val servingSize = gramsMatch?.groupValues?.get(0)?.removeSurrounding("(", ")") ?: "1 serving"
 
         return FoodNutrients(
+            source = FoodSource.HISTORY,
             foodItem = cleanFoodName(rawName),
             servingSize = servingSize,
             calories = r.energy?.inKilocalories ?: 0.0,
             protein = r.protein?.inGrams ?: 0.0,
             carbs = r.totalCarbohydrate?.inGrams ?: 0.0,
             fat = r.totalFat?.inGrams ?: 0.0,
-            fiber = r.dietaryFiber?.inGrams ?: 0.0,
-            sugar = r.sugar?.inGrams ?: 0.0,
-            saturatedFat = r.saturatedFat?.inGrams ?: 0.0,
-            sodium = r.sodium?.inMilligrams ?: 0.0
+            fiber = r.dietaryFiber?.inGrams,
+            sugar = r.sugar?.inGrams,
+            saturatedFat = r.saturatedFat?.inGrams,
+            sodium = r.sodium?.inMilligrams
         )
     }
 
@@ -882,8 +884,8 @@ class HealthConnectManager(internal val context: Context) {
                                 protein = nutrients.protein,
                                 carbs = nutrients.carbs,
                                 fat = nutrients.fat,
-                                sugar = nutrients.sugar,
-                                sodium = nutrients.sodium
+                                sugar = nutrients.sugar ?: 0.0,
+                                sodium = nutrients.sodium ?: 0.0
                             )
 
                             RecordRow(

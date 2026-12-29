@@ -50,6 +50,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Balance
 import androidx.compose.material.icons.rounded.BurstMode
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudSync
@@ -348,6 +349,22 @@ fun SettingsScreen(
     val loggingSection: @Composable () -> Unit = {
         SectionLabel(stringResource(R.string.section_logging))
         SettingsCard(SettingsGroup.Logging) {
+            val barcodeLookup by vm.barcodeLookup.collectAsStateWithLifecycle()
+            ToggleRow(
+                icon = Icons.Rounded.QrCodeScanner,
+                title = stringResource(R.string.barcode_lookup),
+                subtitle = stringResource(R.string.barcode_lookup_summary),
+                checked = barcodeLookup,
+                onToggle = { vm.setBarcodeLookup(!barcodeLookup) }
+            )
+            val alwaysBatch by vm.alwaysBatch.collectAsStateWithLifecycle()
+            ToggleRow(
+                icon = Icons.Rounded.BurstMode,
+                title = stringResource(R.string.always_batch),
+                subtitle = stringResource(R.string.always_batch_summary),
+                checked = alwaysBatch,
+                onToggle = { vm.setAlwaysBatch(!alwaysBatch) }
+            )
             val gramIncrementEnabled by vm.gramIncrementEnabled.collectAsStateWithLifecycle()
             val gramIncrement by vm.gramIncrement.collectAsStateWithLifecycle()
             var tempIncrement by remember { mutableStateOf<String?>(null) }
@@ -673,12 +690,9 @@ fun SettingsScreen(
             ToggleRow(
                 icon = Icons.Rounded.Key,
                 title = stringResource(R.string.enable_food_logging),
-                // On without a key, the Log button never appears and nothing says why: name
-                // the missing piece here, where the key goes.
                 subtitle = stringResource(
                     if (apiKeyEnabled && apiKey.isBlank()) R.string.food_logging_needs_key
-                    else if (isGemini) R.string.food_logging_summary
-                    else R.string.ai_food_logging_summary
+                    else R.string.scan_ai_notice
                 ),
                 checked = apiKeyEnabled,
                 onToggle = { vm.setApiKeyEnabled(!apiKeyEnabled) }
@@ -844,14 +858,7 @@ fun SettingsScreen(
                     Spacer(Modifier.size(8.dp))
                 }
 
-                val alwaysBatch by vm.alwaysBatch.collectAsStateWithLifecycle()
-                ToggleRow(
-                    icon = Icons.Rounded.BurstMode,
-                    title = stringResource(R.string.always_batch),
-                    subtitle = stringResource(R.string.always_batch_summary),
-                    checked = alwaysBatch,
-                    onToggle = { vm.setAlwaysBatch(!alwaysBatch) }
-                )
+
 
             }
 

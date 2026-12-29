@@ -48,11 +48,10 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -83,7 +82,6 @@ import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.selection.selectable
@@ -113,6 +111,7 @@ class PredictiveBackState {
 }
 
 // The pill's geometry, from Kestrel's FloatingNav (MIT; see the notice on [KestrelNavButton]).
+internal val LoggingWidth = 320.dp
 private val NavHeight = 64.dp
 private val NavShape = RoundedCornerShape(32.dp)
 private val NavItemSpacing = 6.dp
@@ -132,7 +131,8 @@ fun ExpressiveNavigationBar(
     dateOffset: Int = 0,
     /** Net Carb mode, so an open carbs detail labels the pill "Net carbs" as its title does. */
     netCarbs: Boolean = false,
-    hasApiKey: Boolean = false,
+    canLog: Boolean = false,
+    hasSuggestion: Boolean = false,
     isCameraMode: Boolean = false,
     isBatchMode: Boolean = false,
     capturedBitmaps: List<Bitmap> = emptyList(),
@@ -254,7 +254,7 @@ fun ExpressiveNavigationBar(
                         Modifier.shadow(NavShadow, NavShape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
                     }
                 )
-                .animateContentSize(ExpressiveSprings.defaultSpatial()),
+                .animateContentSize(ExpressiveSprings.defaultSpatial(), alignment = Alignment.Center),
             shape = NavShape,
             color = glassOr(navContainer),
         ) {
@@ -262,6 +262,7 @@ fun ExpressiveNavigationBar(
                 modifier = Modifier
                     // Same place in the chain as the drag detector, so item spans and touch
                     // positions share one coordinate space (outside the padding).
+                    .then(if (isCameraMode) Modifier.width(LoggingWidth) else Modifier)
                     .onPlaced { dragTargets.row = it }
                     .pointerInput(Unit) {
                         // Only switch once the finger is inside another tab, so a tab growing
@@ -291,8 +292,12 @@ fun ExpressiveNavigationBar(
                             emphasized = isHistorySelected,
                         ) { if (!isHistorySelected) onHistoryClick() }
                         ToolbarAction(
-                            label = stringResource(R.string.analyze),
-                            icon = if (isHistorySelected) Icons.Rounded.Add else Icons.Rounded.FileUpload,
+                            label = stringResource(if (hasSuggestion) R.string.scan_review else R.string.analyze),
+                            icon = when {
+                                isHistorySelected -> Icons.Rounded.Add
+                                hasSuggestion -> Icons.AutoMirrored.Rounded.FactCheck
+                                else -> Icons.Rounded.FileUpload
+                            },
                             emphasized = !isHistorySelected,
                             onLongHold = onToggleTorch,
                         ) { if (isHistorySelected) { onHistoryClick(); onLogClick() } else { onCapture() } }
@@ -310,13 +315,14 @@ fun ExpressiveNavigationBar(
                         ToolbarAction(
                             label = stringResource(R.string.add_label),
                             icon = Icons.Rounded.CameraAlt,
-                            emphasized = !isHistorySelected,
+                            emphasized = !isHistorySelected && !hasSuggestion,
                             onLongHold = onToggleTorch,
                         ) { if (isHistorySelected) onHistoryClick() else onCaptureBatch() }
                         ToolbarAction(
-                            label = pluralStringResource(R.plurals.analyze_photos, batchCount, batchCount),
-                            icon = Icons.Rounded.FileUpload,
-                            emphasized = false,
+                            label = if (hasSuggestion) stringResource(R.string.scan_review)
+                                else pluralStringResource(R.plurals.analyze_photos, batchCount, batchCount),
+                            icon = if (hasSuggestion) Icons.AutoMirrored.Rounded.FactCheck else Icons.Rounded.FileUpload,
+                            emphasized = hasSuggestion && !isHistorySelected,
                             onLongHold = onToggleTorch,
                             onClick = onFinishBatch
                         )
@@ -360,7 +366,7 @@ fun ExpressiveNavigationBar(
 
                     // Today (Home) item - transforms into the detail metric, a past date, or Log
                     val isTodaySelected = (currentDestination?.hierarchy?.any { it.route == "today" } == true)
-                    val isLog = (dateOffset == 0) && hasApiKey && isTodaySelected && !isOnDetail
+                    val isLog = (dateOffset == 0) && canLog && isTodaySelected && !isOnDetail
                     val todayOwnsDetail = isOnDetail && !detailFromInsights
                     val targetMetric = if (todayOwnsDetail) detailMetric else null
 
@@ -500,7 +506,7 @@ private fun KestrelNavButton(
                 onClick = handleClick,
             )
             // The selected pill grows to fit its label with a little bounce.
-            .animateContentSize(ExpressiveSprings.defaultSpatial())
+            .animateContentSize(ExpressiveSprings.defaultSpatial(), alignment = Alignment.Center)
             .padding(horizontal = if (selected) 18.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -513,10 +519,7 @@ private fun KestrelNavButton(
     }
 }
 
-/**
- * An action in the floating toolbar. The emphasized action is a tonal button with its label;
- * the rest are standard icon buttons.
- */
+/** One camera action expands to show its label. Its neighbours keep their tap targets. */
 @Composable
 private fun RowScope.ToolbarAction(
     label: String,
@@ -527,28 +530,37 @@ private fun RowScope.ToolbarAction(
 ) {
     val (interactionSource, handleClick) = rememberLongHoldClick(onClick, onLongHold)
 
-    if (emphasized) {
-        FilledTonalButton(
-            onClick = handleClick,
-            modifier = Modifier.weight(1f, fill = false).pressScale(interactionSource),
-            contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-            interactionSource = interactionSource
+    // Transfer the available width between actions without moving the outer edges
+    // of the pill. Keep each icon centred as the active action springs open.
+    val share by animateFloatAsState(
+        if (emphasized) 3.5f else 1f, ExpressiveSprings.defaultSpatial(), label = "action share"
+    )
+    val cs = MaterialTheme.colorScheme
+    val fill by animateColorAsState(
+        if (emphasized) cs.primary else cs.primary.copy(alpha = 0f),
+        ExpressiveSprings.defaultEffects(), label = "action fill",
+    )
+    val ink by animateColorAsState(
+        if (emphasized) cs.onPrimary else cs.onSurfaceVariant,
+        ExpressiveSprings.defaultEffects(), label = "action ink",
+    )
+    Row(
+        Modifier.weight(share).height(48.dp).pressScale(interactionSource)
+            .clip(CircleShape).background(fill)
+            .clickable(interactionSource, ripple(), role = Role.Button, onClick = handleClick),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, if (emphasized) null else label, Modifier.size(24.dp), tint = ink)
+        AnimatedVisibility(
+            visible = emphasized,
+            enter = fadeIn(ExpressiveSprings.defaultEffects()) +
+                scaleIn(ExpressiveSprings.fastSpatial(), initialScale = 0.8f),
+            exit = fadeOut(ExpressiveSprings.fastEffects()),
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(ButtonDefaults.IconSize)
-            )
-            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-            Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    } else {
-        IconButton(
-            onClick = handleClick,
-            modifier = Modifier.pressScale(interactionSource),
-            interactionSource = interactionSource,
-        ) {
-            Icon(imageVector = icon, contentDescription = label)
+            Text(label, Modifier.padding(start = 8.dp), maxLines = 1,
+                overflow = TextOverflow.Ellipsis, color = ink,
+                style = MaterialTheme.typography.labelLargeEmphasized)
         }
     }
 }
@@ -558,7 +570,7 @@ private fun RowScope.ToolbarAction(
  * spec, so the release overshoots slightly. The scale is read in the draw phase only.
  */
 @Composable
-private fun Modifier.pressScale(interactionSource: InteractionSource): Modifier {
+internal fun Modifier.pressScale(interactionSource: InteractionSource): Modifier {
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (isPressed) PressedScale else 1f,
@@ -696,7 +708,7 @@ private fun ToolbarTextBox(field: ToolbarField?) {
         Surface(
             modifier = Modifier
                 .padding(bottom = 8.dp)
-                .width(320.dp),
+                .width(LoggingWidth),
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surfaceContainer,
             shadowElevation = ToolbarElevation

@@ -191,10 +191,10 @@ internal object FoodPrompts {
             protein = json.optDouble("protein", 0.0),
             carbs = json.optDouble("carbs", 0.0),
             fat = json.optDouble("fat", 0.0),
-            fiber = json.optDouble("fiber", 0.0),
-            sugar = json.optDouble("sugar", 0.0),
-            saturatedFat = json.optDouble("saturated_fat", 0.0),
-            sodium = json.optDouble("sodium", 0.0),
+            fiber = json.optDouble("fiber").takeIf { it.isFinite() && it >= 0 },
+            sugar = json.optDouble("sugar").takeIf { it.isFinite() && it >= 0 },
+            saturatedFat = json.optDouble("saturated_fat").takeIf { it.isFinite() && it >= 0 },
+            sodium = json.optDouble("sodium").takeIf { it.isFinite() && it >= 0 },
             explanation = parseExplanation(json),
         ))
     }

@@ -167,9 +167,8 @@
     <string name="notification_channel_caloric_balance">Калорийный баланс</string>
     <string name="time_since_last_ate">Время голодания</string>
     <string name="hour_minute_format">%1$dч %2$dм</string>
-    <string name="enable_food_logging">Запись еды по фото</string>
-    <string name="food_logging_summary">Нужен API-ключ Gemini из Google AI Studio</string>
-    <string name="food_logging_needs_key">Добавьте API-ключ ниже, чтобы начать записывать</string>
+    <string name="enable_food_logging">Использовать ИИ для записи еды</string>
+    <string name="food_logging_needs_key">Добавьте ключ для анализа блюд и оценки недостающих данных. Сканирование этикеток и штрихкодов работает без ключа.</string>
     <string name="api_key">API-ключ</string>
     <string name="hide_api_key">Скрыть API-ключ</string>
     <string name="show_api_key">Показать API-ключ</string>
@@ -183,7 +182,6 @@
     <string name="provider_openrouter">OpenRouter</string>
     <string name="provider_openai">OpenAI</string>
     <string name="provider_anthropic">Anthropic</string>
-    <string name="ai_food_logging_summary">Нужен API-ключ выбранного провайдера</string>
     <string name="ai_key_privacy_note">Ваши фото и запросы отправляются выбранному провайдеру согласно его условиям.</string>
     <string name="ai_model">Модель</string>
     <string name="key_placeholder_aistudio">AQ.</string>
@@ -297,7 +295,7 @@
     <string name="search_history">Поиск по истории</string>
     <string name="log">Запись</string>
 
-    <string name="api_key_missing">Сначала добавьте API-ключ Gemini.</string>
+    <string name="api_key_missing">Добавьте API-ключ выбранного провайдера.</string>
     <string name="api_key_invalid">Не удалось проверить этот API-ключ.</string>
     <string name="gemini_quota_reached">Дневной бесплатный лимит Gemini исчерпан. Попробуйте завтра или выберите другую модель в настройках.</string>
     <string name="gemini_model_busy">Модель Gemini от Google сейчас перегружена. Попробуйте чуть позже или выберите другую модель в настройках.</string>
@@ -380,4 +378,21 @@
     <string name="sync_server_sync_goals_summary">Синхронизация целей по калориям, макро- и микроэлементам между устройствами</string>
     <string name="sync_server_sync_settings">Синхронизировать настройки</string>
     <string name="sync_server_sync_settings_summary">Синхронизация параметров, режима голодания и закреплённых блюд (API-ключи остаются на устройстве)</string>
+    <string name="barcode_lookup">Подсказки по штрихкоду</string>
+    <string name="barcode_lookup_summary">Автоматически искать товары в Open Food Facts. Отправляется только штрихкод, без снимка.</string>
+    <string name="scan_label_source">С этикетки</string>
+    <string name="scan_off_source">Данные Open Food Facts · ODbL</string>
+    <string name="scan_history_source">Из истории</string>
+    <string name="scan_estimated">Оценка от %1$s для %2$s</string>
+    <string name="scan_missing">Пустые поля означают, что данных нет. Заполните их или оставьте пустыми.</string>
+    <string name="scan_no_ai">Снимите американскую таблицу Nutrition Facts крупно или включите ИИ в настройках для других блюд.</string>
+    <string name="scan_label_name">Продукт с этикетки</string>
+    <string name="scan_lookup">Поиск по штрихкоду…</string>
+    <string name="scan_miss">Товар не найден. Снимите таблицу пищевой ценности.</string>
+    <string name="scan_offline">Поиск недоступен. Можно отсканировать этикетку.</string>
+    <string name="scan_product_detail">%1$s ккал · %2$s · Open Food Facts</string>
+    <string name="scan_label_detail">%1$s ккал · %2$s · С этикетки</string>
+    <string name="scan_portion">Проверьте массу порции в граммах перед записью.</string>
+    <string name="scan_review">Проверить</string>
+    <string name="scan_ai_notice">Если этикетка не читается или данных не хватает, фото и описание могут быть отправлены ИИ.</string>
 </resources>

@@ -14,27 +14,6 @@ import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
-data class FoodNutrients(
-    val foodItem: String,
-    val servingSize: String,
-    val calories: Double,
-    val protein: Double,
-    val carbs: Double,
-    val fat: Double,
-    val fiber: Double,
-    val sugar: Double,
-    val saturatedFat: Double,
-    val sodium: Double,
-    /** Gemini's notes on the values it had to guess; empty when the item didn't come from Gemini. */
-    val explanation: List<String> = emptyList(),
-    /**
-     * The model that actually served the request, as the provider reported it (Gemini's
-     * modelVersion, the chat dialects' model field). Null when the transport didn't say; the
-     * review dialog falls back to the configured provider/model then.
-     */
-    val servedModel: String? = null,
-)
-
 /**
  * The Gemini provider, spoken entirely over the v1beta REST API. The legacy generativeai SDK was
  * dropped because it can't parse today's error bodies (it throws on a missing 'details' field

@@ -19,9 +19,18 @@ Optional AI food logging and daily summaries work with **Google AI Studio (Gemin
 
 ## Food logging
 
-### Set up a provider
+### Scan a packaged food without an API key
 
-1. Open **Settings → Food logging AI** and turn on **Log food from photos**.
+Tap **+ Log** on Today. Both scanning options open an editable Nutrition Facts review. Nothing is saved until you tap **Log food**.
+
+- **Label photo** — Frame one US Nutrition Facts panel, including the serving size in grams, calories, total fat, total carbohydrate and protein. Hold still until the suggestion appears below the viewfinder and tap **Review**. You can also submit a single photo from the camera, gallery or share sheet. Label recognition runs on your device even when barcode suggestions are off. Check the name and amount before saving. Dual-column panels and liquid-only serving sizes are unsupported.
+- **Barcode** — Hold the camera over a UPC or EAN until a suggestion appears. Use the usual submit button, now labeled **Review**, to open the product. Dismiss the suggestion to photograph the label instead. The review starts with one serving when available, otherwise 100 g.
+- **Autofill** — Scans fill in the available name, brand, portion and serving description. Your edits take priority. Dismissing the suggestion removes only the autofilled values.
+- **Missing values** — With AI enabled and configured, Sustenance asks for estimates of missing fiber, sugars, saturated fat or sodium. It keeps the scanned values, including zeros. If estimates are unavailable, you can fill in the blanks or leave them out of Health Connect.
+
+### Set up an optional provider
+
+1. Open **Settings → Food logging AI** and turn on **Use AI for food logging**.
 2. Choose a **Provider** and enter an API key from that provider. Sustenance remembers a separate key and model for each provider.
 3. Choose a model that accepts images. Tap the check mark beside the key or model to test them together.
 
@@ -35,7 +44,7 @@ For OpenRouter, OpenAI, and Anthropic, **Browse models** lists image-capable mod
 
 ### Log a meal
 
-Tap **+ Log** on Today to take a photo or choose one from your gallery. You can also share images to Sustenance from another app.
+With AI configured, ordinary food photos and unreadable labels go to your selected provider. A complete label skips AI entirely.
 
 - **Batch mode** lets you combine photos, add details such as portion sizes, or describe a meal entirely in text. Turn on **Always batch** to start in this mode every time you tap **+ Log**.
 - **History** lets you search for a previous meal and log it again without another AI request. Long-press a food to pin or unpin it.
@@ -68,13 +77,14 @@ The optional [Go and SQLite server](server/README.md) syncs meals, weight record
 ## Privacy and permissions
 
 - Sustenance reads nutrition, total calories burned, and weight from Health Connect with your permission. Logging meals requires nutrition write access. Sync can also request write access for weight and calories burned. Background reads and older history have separate permissions.
-- AI logging sends your photos and typed descriptions to the provider you select. Requesting a summary sends your goals, daily totals, and meal details to that provider.
+- **Settings → Logging → Barcode suggestions** is on by default. Stable barcode numbers go to [Open Food Facts](https://world.openfoodfacts.org/) for product data ([ODbL terms](https://world.openfoodfacts.org/terms-of-use)). Camera frames stay on the device.
+- AI logging sends submitted photos and typed descriptions to the provider you select. For missing nutrients, it can send the submitted label photo or the matched product details and known nutrients. Requesting a summary sends your goals, daily totals, and meal details to that provider.
 - Sustenance stores your API keys and daily summary locally and excludes both from Android backups and server sync.
 
 ## Tech
 
 - Kotlin, Jetpack Compose, Material 3 with dynamic color, and predictive back gestures
-- Health Connect, CameraX, Glance, WorkManager, and DataStore
+- Health Connect, CameraX, bundled ML Kit text recognition and barcode scanning, Glance, WorkManager, and DataStore
 - Wear OS Data Layer and ProtoLayout
 - Phone and watch require API 30 or later. The phone app targets API 37 and the watch app targets API 36.
 

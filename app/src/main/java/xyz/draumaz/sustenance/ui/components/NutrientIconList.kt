@@ -35,8 +35,8 @@ fun NutrientIconList(
         NutrientIconItem(Metric.PROTEIN, nutrients.protein)
         NutrientIconItem(Metric.CARBS, nutrients.carbs)
         NutrientIconItem(Metric.FAT, nutrients.fat)
-        if (nutrients.sugar > 1.0) NutrientIconItem(Metric.SUGAR, nutrients.sugar)
-        if (nutrients.sodium > 50.0) NutrientIconItem(Metric.SODIUM, nutrients.sodium)
+        if (nutrients.sugar != null && nutrients.sugar > 1.0) NutrientIconItem(Metric.SUGAR, nutrients.sugar)
+        if (nutrients.sodium != null && nutrients.sodium > 50.0) NutrientIconItem(Metric.SODIUM, nutrients.sodium)
     }
 }
 

@@ -17,6 +17,8 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import xyz.draumaz.sustenance.scan.BarcodeHit
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
@@ -34,6 +36,11 @@ import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.resolutionselector.ResolutionStrategy
+import android.util.Size
+import xyz.draumaz.sustenance.scan.OpenFoodFactsClient
+import xyz.draumaz.sustenance.scan.ScannedFood
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
@@ -84,7 +91,11 @@ internal fun Modifier.viewfinderSize(): Modifier = fillMaxWidth(0.9f)
     .aspectRatio(3f / 4f)
 
 @Composable
-fun CameraPreview(
+internal fun CameraPreview(
+    barcodeClient: OpenFoodFactsClient,
+    liveScan: Boolean,
+    scanBarcodes: Boolean,
+    onSuggestion: (ScannedFood?) -> Unit,
     modifier: Modifier = Modifier,
     isCapturing: Boolean = false,
     isBatchMode: Boolean = false,
@@ -92,6 +103,7 @@ fun CameraPreview(
     onToggleTorch: () -> Unit = {},
     showGallery: Boolean = false,
     onSelectGallery: () -> Unit = {},
+    onCaptureFailed: () -> Unit,
     onImageCaptured: (ImageProxy) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -102,6 +114,16 @@ fun CameraPreview(
             .setResolutionSelector(FourByThreeSelector)
             .build()
     }
+    val analysis = remember {
+        ImageAnalysis.Builder()
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .setResolutionSelector(ResolutionSelector.Builder()
+                .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                .setResolutionStrategy(ResolutionStrategy(Size(1280, 960),
+                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)).build())
+            .build()
+    }
+    var canScan by remember { mutableStateOf(false) }
     val previewView = remember { PreviewView(context) }
     var frozenBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var camera by remember { mutableStateOf<androidx.camera.core.Camera?>(null) }
@@ -120,6 +142,8 @@ fun CameraPreview(
             frozenBitmap = null
             try {
                 cameraProviderFuture.get().unbindAll()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 // Ignore errors on release
             }
@@ -160,6 +184,7 @@ fun CameraPreview(
                     }
 
                     override fun onError(exception: ImageCaptureException) {
+                        onCaptureFailed()
                         val clearedFrozen = frozenBitmap
                         frozenBitmap = null
                         clearedFrozen?.recycle()
@@ -199,10 +224,10 @@ fun CameraPreview(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    var hit by remember { mutableStateOf<BarcodeHit?>(null) }
+    ViewfinderLayout(modifier, preview = { frame ->
         Box(
-            modifier = Modifier
-                .viewfinderSize()
+            modifier = frame
                 .graphicsLayer {
                     scaleX = chompScaleX.value
                     scaleY = chompScaleY.value
@@ -234,12 +259,16 @@ fun CameraPreview(
 
                         try {
                             cameraProvider.unbindAll()
-                            camera = cameraProvider.bindToLifecycle(
-                                lifecycleOwner,
-                                cameraSelector,
-                                preview,
-                                imageCapture
-                            )
+                            camera = try {
+                                cameraProvider.bindToLifecycle(lifecycleOwner, cameraSelector, preview, imageCapture, analysis)
+                                    .also { canScan = true }
+                            } catch (_: IllegalArgumentException) {
+                                // Some cameras cannot fit a third stream. Preserve regular photo capture.
+                                cameraProvider.unbindAll()
+                                cameraProvider.bindToLifecycle(lifecycleOwner, cameraSelector, preview, imageCapture)
+                            }
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
                         } catch (e: Exception) {
                             Log.e("CameraPreview", "Failed to bind camera", e)
                         }
@@ -260,6 +289,7 @@ fun CameraPreview(
                 )
             }
 
+            BarcodeBounds(hit)
             val hasFlash = camera?.cameraInfo?.hasFlashUnit() == true
             if (showGallery || hasFlash) {
                 Row(
@@ -273,6 +303,27 @@ fun CameraPreview(
                 }
             }
         }
+    }) {
+        if (canScan && liveScan && !isCapturing) {
+            ScanSuggestion(scanBarcodes, { hit = it }, analysis, barcodeClient, onSuggestion)
+        }
+    }
+}
+
+/** Measure the card first so the entire viewfinder fits above the details and keyboard. */
+@Composable
+internal fun ViewfinderLayout(
+    modifier: Modifier = Modifier,
+    preview: @Composable (Modifier) -> Unit,
+    suggestion: @Composable () -> Unit,
+) {
+    Column(
+        modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        preview(Modifier.weight(1f, fill = false).viewfinderSize())
+        suggestion()
     }
 }
 

@@ -131,7 +131,11 @@ import xyz.draumaz.sustenance.ui.settings.SettingsScreen
 import xyz.draumaz.sustenance.ui.summary.InsightsScreen
 import xyz.draumaz.sustenance.ui.components.FoodReviewDialog
 import xyz.draumaz.sustenance.ui.history.HistoryScreen
-import xyz.draumaz.sustenance.util.FoodDetails
+import xyz.draumaz.sustenance.scan.FoodAnalysisCoordinator
+import xyz.draumaz.sustenance.scan.NoUsableLabel
+import xyz.draumaz.sustenance.scan.OpenFoodFactsClient
+import xyz.draumaz.sustenance.scan.ScannedFood
+import xyz.draumaz.sustenance.scan.ScanEdits
 import xyz.draumaz.sustenance.util.FoodNutrients
 import xyz.draumaz.sustenance.util.AiAnalyzers
 import xyz.draumaz.sustenance.util.AiProviders
@@ -396,7 +400,10 @@ private fun MainNav(
     val overlayOpen = isCameraActive || isHistoryActive
     val pbState = remember(overlayOpen) { PredictiveBackState() }
     var capturedBitmaps by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
-    var foodDetails by remember { mutableStateOf(FoodDetails()) }
+    val barcodeClient = remember { OpenFoodFactsClient() }
+    val barcodeLookup by settingsRepo.barcodeLookup.collectAsStateWithLifecycle(initialValue = false)
+    var suggestion by remember { mutableStateOf<ScannedFood?>(null) }
+    var edits by remember { mutableStateOf(ScanEdits()) }
     var historyQuery by remember { mutableStateOf("") }
     var pendingNutrients by remember { mutableStateOf<FoodNutrients?>(null) }
 
@@ -501,15 +508,20 @@ private fun MainNav(
 
     /** Closes the camera and discards any in-progress capture or analysis. */
     fun resetCamera() {
-        analysisJob?.cancel()
+        val job = analysisJob
+        val batch = capturedBitmaps
+        job?.cancel()
+        // An in-flight ML Kit Task can outlive cancellation of the awaiting coroutine.
+        if (job != null) job.invokeOnCompletion { batch.forEach { it.recycle() } }
+        else batch.forEach { it.recycle() }
+        suggestion = null
         analysisJob = null
         isAnalyzing = false
         isCameraActive = false
         isTorchOn = false
         isCapturing = false
         isBatchMode = false
-        foodDetails = FoodDetails()
-        capturedBitmaps.forEach { it.recycle() }
+        edits = ScanEdits()
         capturedBitmaps = emptyList()
     }
 
@@ -560,33 +572,25 @@ private fun MainNav(
     val aiProviderId by settingsRepo.aiProvider.collectAsStateWithLifecycle(initialValue = AiProviders.PROVIDER_GEMINI)
     val apiKey by settingsRepo.apiKeyFor(aiProviderId).collectAsStateWithLifecycle(initialValue = "")
     val aiModel by settingsRepo.modelFor(aiProviderId).collectAsStateWithLifecycle(initialValue = "")
-    val hasApiKey = apiKeyEnabled && apiKey.isNotEmpty() && !strictFastingActive
+    // A barcode describes one product. Never silently replace a photo batch or typed meal.
+    val liveScan = !strictFastingActive && isCameraActive && !isHistoryActive &&
+        !isAnalyzing && !isCapturing && capturedBitmaps.isEmpty() && pendingNutrients == null
+    val product = suggestion.takeIf { liveScan }
+    val foodDetails = edits.display(product)
 
-    /**
-     * Sends [photos] (plus any typed context) to the configured provider. On success the camera
-     * closes and the review dialog opens; on failure the camera stays open so the user can retry.
-     */
-    suspend fun analyzePhotos(photos: List<Bitmap>) {
-        val analyzer = AiAnalyzers.forProvider(aiProviderId, apiKey.trim(), aiModel.trim())
-        // Batch photos live in capturedBitmaps (recycled by resetCamera, kept alive across a
-        // failed analysis for retry); a lone shot is owned by this call and recycled below.
+    suspend fun analyzePhotos(photos: List<Bitmap>, selected: ScannedFood? = null) {
+        val analyzer = if (apiKeyEnabled) AiAnalyzers.forProvider(aiProviderId, apiKey, aiModel) else null
+        val coordinator = FoodAnalysisCoordinator(analyzer, appContext.getString(R.string.scan_label_name))
         val localPhotos = photos.filter { it !in capturedBitmaps }
-        if (analyzer == null) {
-            Toast.makeText(currentContext, R.string.api_key_missing, Toast.LENGTH_SHORT).show()
-            isAnalyzing = false
-            isCapturing = false
-            analysisJob = null
-            localPhotos.forEach { if (!it.isRecycled) it.recycle() }
-            return
-        }
         isAnalyzing = true
         try {
-            val result = analyzer.analyzeFoodImages(photos, foodDetails.promptContext())
+            val result = coordinator.analyze(photos, edits.display(selected), selected)
             isAnalyzing = false
             isCapturing = false
             analysisJob = null
             result
                 .onSuccess { nutrients ->
+                    if (blockedByStrictFasting()) return@onSuccess
                     // Check before resetCamera cancels this job, which would stop countLogsOf.
                     val blocked = bingeCheckMode == BingeCheckMode.STRICT &&
                         manager.countLogsOf(nutrients.foodItem, Instant.now(), BINGE_CHECK_WINDOW) > 0
@@ -596,6 +600,7 @@ private fun MainNav(
                 .onFailure { error ->
                     val message = error.localizedMessage.orEmpty()
                     val toastMsg = when {
+                        error is NoUsableLabel -> appContext.getString(R.string.scan_no_ai)
                         error is GeminiQuotaException -> appContext.getString(R.string.gemini_quota_reached)
                         error is ProviderQuotaException -> appContext.getString(R.string.provider_quota_reached)
                         error.geminiErrorKind() == GeminiErrorKind.BUSY -> appContext.getString(R.string.gemini_model_busy)
@@ -763,18 +768,24 @@ private fun MainNav(
                         predictiveBackState = pbState,
                         dateOffset = dashboardDateOffset,
                         netCarbs = ketoMode,
-                        hasApiKey = hasApiKey,
+                        canLog = !strictFastingActive && !isAnalyzing,
+                        hasSuggestion = product != null,
                         isCameraMode = isCameraActive && !isAnalyzing,
                         isBatchMode = isBatchMode,
                         capturedBitmaps = capturedBitmaps,
                         foodDetails = foodDetails,
-                        onFoodDetailsChange = { foodDetails = it },
+                        onFoodDetailsChange = { edits = edits.edit(foodDetails, it) },
                         onSelectGallery = { galleryLauncher.launch("image/*") },
                         onToggleTorch = { isTorchOn = !isTorchOn },
                         onCapture = {
                             isTorchOn = false
-                            isBatchMode = false
-                            isCapturing = true
+                            if (isCapturing || isAnalyzing) return@ExpressiveNavigationBar
+                            if (product != null) {
+                                analysisJob = scope.launch { analyzePhotos(emptyList(), product) }
+                            } else {
+                                isBatchMode = false
+                                isCapturing = true
+                            }
                         },
                         onCaptureBatch = {
                             if (!isBatchMode) {
@@ -784,10 +795,11 @@ private fun MainNav(
                             }
                         },
                         onFinishBatch = {
+                            if (isCapturing || isAnalyzing) return@ExpressiveNavigationBar
                             isTorchOn = false
                             // The analysis spinner lives in the camera overlay, which History hides.
                             isHistoryActive = false
-                            analysisJob = scope.launch { analyzePhotos(capturedBitmaps) }
+                            analysisJob = scope.launch { analyzePhotos(capturedBitmaps, product) }
                         },
                         onLogClick = {
                             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
@@ -1133,6 +1145,10 @@ private fun MainNav(
                         } else {
                             Box {
                                 CameraPreview(
+                                    barcodeClient = barcodeClient,
+                                    liveScan = liveScan,
+                                    scanBarcodes = barcodeLookup,
+                                    onSuggestion = { suggestion = it },
                                     modifier = Modifier.blur(cameraBlur),
                                     isCapturing = isCapturing,
                                     isBatchMode = isBatchMode,
@@ -1142,7 +1158,12 @@ private fun MainNav(
                                     // moved into the viewfinder, beside the flashlight.
                                     showGallery = showGallery,
                                     onSelectGallery = { galleryLauncher.launch("image/*") },
+                                    onCaptureFailed = { isCapturing = false },
                                     onImageCaptured = { imageProxy ->
+                                        if (!isCameraActive || !isCapturing) {
+                                            imageProxy.close()
+                                            return@CameraPreview
+                                        }
                                         // Snapshot the mode: closing the camera while this shot
                                         // processes must drop it, not analyze it as a single.
                                         val batchShot = isBatchMode
@@ -1151,8 +1172,7 @@ private fun MainNav(
                                         }
                                         analysisJob = scope.launch(Dispatchers.Default) {
                                             val rotation = imageProxy.imageInfo.rotationDegrees
-                                            val bitmap = imageProxy.toBitmap()
-                                            imageProxy.close()
+                                            val bitmap = imageProxy.use { it.toBitmap() }
 
                                             val rotatedBitmap = if (rotation != 0) {
                                                 val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
