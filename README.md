@@ -88,6 +88,26 @@ The optional [Go and SQLite server](server/README.md) syncs meals, weight record
 - Wear OS Data Layer and ProtoLayout
 - Phone and watch require API 30 or later. The phone app targets API 37 and the watch app targets API 36.
 
+## Build on Arch Linux
+
+On an up-to-date x86_64 Arch installation, run [the setup script](scripts/setup-android-arch.sh) as your regular user. It uses `yay` when available, falls back to `pacman`, configures USB access, installs the Android SDK under `~/Android/Sdk` by default, and configures Bash or Zsh. The setup works over SSH without a graphical session.
+
+```bash
+bash scripts/setup-android-arch.sh
+```
+
+Sign out and back in for USB group membership. Enable USB debugging and authorize the computer, or use `adb pair` and `adb connect` for wireless debugging. From the project directory, run
+
+```bash
+. "$HOME/.config/android-dev/env.sh"
+./scripts/setup-android-arch.sh --check
+./gradlew :app:assembleDebug :wear:assembleDebug
+./scripts/setup-android-arch.sh --install app/build/outputs/apk/debug/app-debug.apk PHONE_SERIAL
+./scripts/setup-android-arch.sh --install wear/build/outputs/apk/debug/wear-debug.apk WATCH_SERIAL
+```
+
+Use the device IDs printed by `--check`. With only one device attached, you can omit the ID. To update an existing signed release, securely transfer the original signing key and configure [keystore.properties](keystore.properties.template) locally. Keep the key and passwords out of Git.
+
 ## Credits
 
 Special thanks to **GuyOnWifi** for the [heartwood](https://github.com/GuyOnWifi/heartwood) project, from which Sustenance was forked.
