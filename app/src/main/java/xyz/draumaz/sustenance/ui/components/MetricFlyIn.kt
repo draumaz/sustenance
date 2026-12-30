@@ -49,7 +49,8 @@ private const val FADE_IN_MILLIS = 200
 
 /** Emphasized: quick off the mark, a long, soft landing, like the watch's launch. */
 private val emphasized = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-private fun <T> flyOpen() = tween<T>(FLY_OPEN_MILLIS, easing = emphasized)
+internal fun <T> flyOpen() = tween<T>(FLY_OPEN_MILLIS, easing = emphasized)
+internal fun flyFadeIn() = tween<Float>(FADE_IN_MILLIS, delayMillis = FADE_IN_DELAY_MILLIS, easing = LinearEasing)
 private val flyBounds = BoundsTransform { _, _ -> flyOpen() }
 
 /**
@@ -72,7 +73,7 @@ fun Modifier.metricFlyIn(metric: Metric, shape: Shape, isDetail: Boolean = false
             // Fade through rather than crossfade: what's leaving is gone in the first stretch,
             // and what's arriving comes in once the bounds are well under way, so a tile's text
             // is never seen blown up to the screen's width, nor the detail squeezed into a tile.
-            enter = fadeIn(tween(FADE_IN_MILLIS, delayMillis = FADE_IN_DELAY_MILLIS, easing = LinearEasing)),
+            enter = fadeIn(flyFadeIn()),
             exit = fadeOut(tween(FADE_OUT_MILLIS, easing = LinearEasing)),
             boundsTransform = flyBounds,
             clipInOverlayDuringTransition = OverlayClip(shape),

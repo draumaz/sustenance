@@ -96,6 +96,11 @@ private fun formatTargetPercentage(value: Double?, goal: Float?): String? {
     }
 }
 
+internal fun formatNutrient(d: Double?): String {
+    if (d == null) return ""
+    return if ((d % 1.0) == 0.0) d.toInt().toString() else String.format(Locale.US, "%.1f", d)
+}
+
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun FoodReviewDialog(
@@ -110,6 +115,7 @@ fun FoodReviewDialog(
     netCarbs: Boolean = false,
     /** Who produced [nutrients.explanation] — provider brand or model ID, for the guess header. */
     estimateAuthor: String,
+    expansionOrigin: androidx.compose.ui.geometry.Rect? = null,
 ) {
     val view = LocalView.current
     var foodItem by remember { mutableStateOf(nutrients.foodItem) }
@@ -130,15 +136,10 @@ fun FoodReviewDialog(
     }
 
     fun safeParse(s: String): Double? = s.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
-    fun format(d: Double?): String {
-        if (d == null) return ""
-        return if ((d % 1.0) == 0.0) d.toInt().toString() else String.format(Locale.US, "%.1f", d)
-    }
-
     var currentGrams by remember(nutrients) { mutableDoubleStateOf(baseGrams) }
     // Without a custom step, +/− move by whole servings (28g → 56g → 84g), so − walks back to 0.
     val stepGrams = gramIncrement?.takeIf { gramIncrementEnabled }?.toDouble() ?: baseGrams
-    var quantityText by remember(nutrients) { mutableStateOf(format(currentGrams)) }
+    var quantityText by remember(nutrients) { mutableStateOf(formatNutrient(currentGrams)) }
 
     val calBase = remember(nutrients) { mutableStateOf<Double?>(nutrients.calories) }
     val protBase = remember(nutrients) { mutableStateOf<Double?>(nutrients.protein) }
@@ -149,14 +150,14 @@ fun FoodReviewDialog(
     val sugarBase = remember(nutrients) { mutableStateOf<Double?>(nutrients.sugar) }
     val sodiumBase = remember(nutrients) { mutableStateOf<Double?>(nutrients.sodium) }
 
-    var cal by remember(nutrients) { mutableStateOf(format(nutrients.calories)) }
-    var prot by remember(nutrients) { mutableStateOf(format(nutrients.protein)) }
-    var carb by remember(nutrients) { mutableStateOf(format(nutrients.carbs)) }
-    var fat by remember(nutrients) { mutableStateOf(format(nutrients.fat)) }
-    var satFat by remember(nutrients) { mutableStateOf(format(nutrients.saturatedFat)) }
-    var fiber by remember(nutrients) { mutableStateOf(format(nutrients.fiber)) }
-    var sugar by remember(nutrients) { mutableStateOf(format(nutrients.sugar)) }
-    var sodium by remember(nutrients) { mutableStateOf(format(nutrients.sodium)) }
+    var cal by remember(nutrients) { mutableStateOf(formatNutrient(nutrients.calories)) }
+    var prot by remember(nutrients) { mutableStateOf(formatNutrient(nutrients.protein)) }
+    var carb by remember(nutrients) { mutableStateOf(formatNutrient(nutrients.carbs)) }
+    var fat by remember(nutrients) { mutableStateOf(formatNutrient(nutrients.fat)) }
+    var satFat by remember(nutrients) { mutableStateOf(formatNutrient(nutrients.saturatedFat)) }
+    var fiber by remember(nutrients) { mutableStateOf(formatNutrient(nutrients.fiber)) }
+    var sugar by remember(nutrients) { mutableStateOf(formatNutrient(nutrients.sugar)) }
+    var sodium by remember(nutrients) { mutableStateOf(formatNutrient(nutrients.sodium)) }
 
     var showConfirmationDialog by remember { mutableStateOf(false) }
     var showExplanation by remember { mutableStateOf(false) }
@@ -181,7 +182,7 @@ fun FoodReviewDialog(
     fun scaleNutrients(newGrams: Double) {
         if (baseGrams <= 0) return
         val ratio = newGrams / baseGrams
-        val s = { base: Double? -> format(base?.times(ratio)) }
+        val s = { base: Double? -> formatNutrient(base?.times(ratio)) }
         cal = s(calBase.value)
         prot = s(protBase.value)
         carb = s(carbBase.value)
@@ -196,7 +197,7 @@ fun FoodReviewDialog(
     LaunchedEffect(currentGrams) {
         val currentTextNum = quantityText.replace(',', '.').toDoubleOrNull()
         if (currentTextNum != currentGrams) {
-            quantityText = format(currentGrams)
+            quantityText = formatNutrient(currentGrams)
         }
     }
 
@@ -446,6 +447,7 @@ fun FoodReviewDialog(
         }
     }
 
+    val expansion = Modifier.reviewExpansion(expansionOrigin, onDismiss)
     if (isExpandedWindow()) {
         // Read outside the Dialog, whose own window would report the card's size instead.
         val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
@@ -457,7 +459,7 @@ fun FoodReviewDialog(
                 // Wide enough for two comfortable columns; past 960dp the label's values drift
                 // away from their names again. Sized outright: fillMaxWidth would pin the width
                 // before a widthIn after it could cap it.
-                modifier = Modifier.width(minOf(windowWidth * 0.9f, 960.dp)),
+                modifier = expansion.width(minOf(windowWidth * 0.9f, 960.dp)),
                 shape = AlertDialogDefaults.shape,
                 color = AlertDialogDefaults.containerColor,
                 tonalElevation = AlertDialogDefaults.TonalElevation
@@ -547,7 +549,7 @@ fun FoodReviewDialog(
             onDismissRequest = onDismiss,
             // A phone gets nearly its full width; a medium window (an unfolded foldable, a small
             // tablet) stops at a column's width rather than stretching the label across it.
-            modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(0.95f),
+            modifier = expansion.widthIn(max = 560.dp).fillMaxWidth(0.95f),
             properties = DialogProperties(usePlatformDefaultWidth = false),
             icon = {
                 Icon(

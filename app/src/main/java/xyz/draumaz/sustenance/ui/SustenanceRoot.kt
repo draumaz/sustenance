@@ -119,6 +119,8 @@ import xyz.draumaz.sustenance.ui.components.BINGE_CHECK_WINDOW
 import xyz.draumaz.sustenance.ui.components.BingeCheckDialog
 import xyz.draumaz.sustenance.ui.components.ExpressiveNavigationBar
 import xyz.draumaz.sustenance.ui.components.CameraPreview
+import xyz.draumaz.sustenance.ui.components.ScanGlow
+import xyz.draumaz.sustenance.ui.components.ScanGlowOverlay
 import xyz.draumaz.sustenance.ui.components.PredictiveBackState
 import xyz.draumaz.sustenance.ui.components.MorphingLoadingIndicator
 import xyz.draumaz.sustenance.ui.dashboard.DashboardScreen
@@ -137,6 +139,8 @@ import xyz.draumaz.sustenance.scan.OpenFoodFactsClient
 import xyz.draumaz.sustenance.scan.ScannedFood
 import xyz.draumaz.sustenance.scan.ScanEdits
 import xyz.draumaz.sustenance.util.FoodNutrients
+import xyz.draumaz.sustenance.util.FoodSource
+import androidx.compose.ui.geometry.Rect
 import xyz.draumaz.sustenance.util.AiAnalyzers
 import xyz.draumaz.sustenance.util.AiProviders
 import xyz.draumaz.sustenance.util.GeminiErrorKind
@@ -402,6 +406,11 @@ private fun MainNav(
     var capturedBitmaps by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
     val barcodeClient = remember { OpenFoodFactsClient() }
     val barcodeLookup by settingsRepo.barcodeLookup.collectAsStateWithLifecycle(initialValue = false)
+    val scanGlow = remember { ScanGlow() }
+    var labelBounds by remember { mutableStateOf<Rect?>(null) }
+    var itemBounds by remember { mutableStateOf<Rect?>(null) }
+    var reviewOrigin by remember { mutableStateOf<Rect?>(null) }
+    val cameraFocus = androidx.compose.ui.platform.LocalFocusManager.current
     var suggestion by remember { mutableStateOf<ScannedFood?>(null) }
     var edits by remember { mutableStateOf(ScanEdits()) }
     var historyQuery by remember { mutableStateOf("") }
@@ -577,9 +586,24 @@ private fun MainNav(
         !isAnalyzing && !isCapturing && capturedBitmaps.isEmpty() && pendingNutrients == null
     val product = suggestion.takeIf { liveScan }
     val foodDetails = edits.display(product)
+    val labelPreview = remember(product, foodDetails) {
+        product?.takeIf { it.food.source == FoodSource.LABEL }?.withDetails(foodDetails)?.food
+    }
+    LaunchedEffect(labelPreview != null) {
+        if (labelPreview != null) cameraFocus.clearFocus() else labelBounds = null
+    }
+    LaunchedEffect(pendingNutrients) {
+        if (pendingNutrients == null) reviewOrigin = null
+    }
 
     suspend fun analyzePhotos(photos: List<Bitmap>, selected: ScannedFood? = null) {
         val analyzer = if (apiKeyEnabled) AiAnalyzers.forProvider(aiProviderId, apiKey, aiModel) else null
+        // Capture the source before analysis removes the camera and its toolbar.
+        val origin = when (selected?.food?.source) {
+            FoodSource.LABEL -> labelBounds
+            FoodSource.OPEN_FOOD_FACTS -> itemBounds
+            else -> null
+        }
         val coordinator = FoodAnalysisCoordinator(analyzer, appContext.getString(R.string.scan_label_name))
         val localPhotos = photos.filter { it !in capturedBitmaps }
         isAnalyzing = true
@@ -595,7 +619,10 @@ private fun MainNav(
                     val blocked = bingeCheckMode == BingeCheckMode.STRICT &&
                         manager.countLogsOf(nutrients.foodItem, Instant.now(), BINGE_CHECK_WINDOW) > 0
                     resetCamera()
-                    if (blocked) showBingeStrictToast() else pendingNutrients = nutrients
+                    if (blocked) showBingeStrictToast() else {
+                        reviewOrigin = origin
+                        pendingNutrients = nutrients
+                    }
                 }
                 .onFailure { error ->
                     val message = error.localizedMessage.orEmpty()
@@ -770,6 +797,10 @@ private fun MainNav(
                         netCarbs = ketoMode,
                         canLog = !strictFastingActive && !isAnalyzing,
                         hasSuggestion = product != null,
+                        labelPreview = labelPreview,
+                        onDismissLabel = { suggestion = null },
+                        onLabelBounds = { labelBounds = it },
+                        onDetailsBounds = { scanGlow.details = it },
                         isCameraMode = isCameraActive && !isAnalyzing,
                         isBatchMode = isBatchMode,
                         capturedBitmaps = capturedBitmaps,
@@ -1146,9 +1177,14 @@ private fun MainNav(
                             Box {
                                 CameraPreview(
                                     barcodeClient = barcodeClient,
+                                    scanGlow = scanGlow,
                                     liveScan = liveScan,
                                     scanBarcodes = barcodeLookup,
-                                    onSuggestion = { suggestion = it },
+                                    onSuggestion = {
+                                        if (it == null) itemBounds = null
+                                        suggestion = it
+                                    },
+                                    onItemBounds = { itemBounds = it },
                                     modifier = Modifier.blur(cameraBlur),
                                     isCapturing = isCapturing,
                                     isBatchMode = isBatchMode,
@@ -1234,6 +1270,7 @@ private fun MainNav(
             pendingNutrients?.let { nutrients ->
                 FoodReviewDialog(
                     nutrients = nutrients,
+                    expansionOrigin = reviewOrigin,
                     // The guess header names whoever did the guessing: the model the provider
                     // actually served (which may differ from the alias/variant chosen in
                     // Settings), falling back to the configured provider/model.
@@ -1283,6 +1320,7 @@ private fun MainNav(
             }
         }
     }
+    if (product != null && (isBatchMode || labelPreview != null)) ScanGlowOverlay(scanGlow)
 }
 }
 

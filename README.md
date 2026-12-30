@@ -23,9 +23,9 @@ Optional AI food logging and daily summaries work with **Google AI Studio (Gemin
 
 Tap **+ Log** on Today. Both scanning options open an editable Nutrition Facts review. Nothing is saved until you tap **Log food**.
 
-- **Label photo** — Frame one US Nutrition Facts panel, including the serving size in grams, calories, total fat, total carbohydrate and protein. Hold still until the suggestion appears below the viewfinder and tap **Review**. You can also submit a single photo from the camera, gallery or share sheet. Label recognition runs on your device even when barcode suggestions are off. Check the name and amount before saving. Dual-column panels and liquid-only serving sizes are unsupported.
+- **Label photo** — Frame one US Nutrition Facts panel, including the serving size in grams, calories, total fat, total carbohydrate and protein. Hold still until the label glows and a compact Nutrition Facts panel replaces the detail fields. Tap **Review** to expand it, or dismiss it to return to the fields. You can also submit a single photo from the camera, gallery or share sheet. Label recognition runs on your device even when barcode suggestions are off. Check the name and amount before saving. Dual-column panels and liquid-only serving sizes are unsupported.
 - **Barcode** — Hold the camera over a UPC or EAN until a suggestion appears. Use the usual submit button, now labeled **Review**, to open the product. Dismiss the suggestion to photograph the label instead. The review starts with one serving when available, otherwise 100 g.
-- **Autofill** — Scans fill in the available name, brand, portion and serving description. Your edits take priority. Dismissing the suggestion removes only the autofilled values.
+- **Autofill** — Barcode matches fill in the available name, brand, portion and serving description. Your edits take priority. Dismissing the suggestion removes only the autofilled values.
 - **Missing values** — With AI enabled and configured, Sustenance asks for estimates of missing fiber, sugars, saturated fat or sodium. It keeps the scanned values, including zeros. If estimates are unavailable, you can fill in the blanks or leave them out of Health Connect.
 
 ### Set up an optional provider

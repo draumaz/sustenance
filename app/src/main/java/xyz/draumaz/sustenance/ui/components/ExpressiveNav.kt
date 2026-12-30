@@ -43,6 +43,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.text.input.ImeAction
 import xyz.draumaz.sustenance.util.FoodDetails
+import xyz.draumaz.sustenance.util.FoodNutrients
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CameraAlt
@@ -95,6 +97,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.semantics.Role
 import kotlinx.coroutines.delay
 import xyz.draumaz.sustenance.R
@@ -133,6 +137,10 @@ fun ExpressiveNavigationBar(
     netCarbs: Boolean = false,
     canLog: Boolean = false,
     hasSuggestion: Boolean = false,
+    labelPreview: FoodNutrients? = null,
+    onDismissLabel: () -> Unit = {},
+    onLabelBounds: (Rect) -> Unit = {},
+    onDetailsBounds: (Rect) -> Unit = {},
     isCameraMode: Boolean = false,
     isBatchMode: Boolean = false,
     capturedBitmaps: List<Bitmap> = emptyList(),
@@ -221,9 +229,13 @@ fun ExpressiveNavigationBar(
         // One box serves both: switching between the viewfinder and History keeps it in place
         // and crossfades its contents, instead of shrinking one into the pill and growing another.
         ToolbarTextBox(
+            onBounds = onDetailsBounds,
             field = when {
                 isHistorySelected -> ToolbarField("history_search") {
                     HistorySearch(historyQuery, onHistoryQueryChange)
+                }
+                isCameraMode && labelPreview != null -> ToolbarField("nutrition_preview") {
+                    CompactNutritionFacts(labelPreview, onDismissLabel, onLabelBounds)
                 }
                 isCameraMode && isBatchMode -> ToolbarField("batch_info") {
                     FoodDetailFields(foodDetails, onFoodDetailsChange)
@@ -690,7 +702,7 @@ private fun HistorySearch(query: String, onChange: (String) -> Unit) {
 }
 
 @Composable
-private fun ToolbarTextBox(field: ToolbarField?) {
+private fun ToolbarTextBox(field: ToolbarField?, onBounds: (Rect) -> Unit) {
     // Keeps the last field on screen while the box animates out.
     val lastField = remember { arrayOfNulls<ToolbarField>(1) }
     if (field != null) lastField[0] = field
@@ -708,7 +720,8 @@ private fun ToolbarTextBox(field: ToolbarField?) {
         Surface(
             modifier = Modifier
                 .padding(bottom = 8.dp)
-                .width(LoggingWidth),
+                .width(LoggingWidth)
+                .onGloballyPositioned { onBounds(it.boundsInRoot()) },
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surfaceContainer,
             shadowElevation = ToolbarElevation

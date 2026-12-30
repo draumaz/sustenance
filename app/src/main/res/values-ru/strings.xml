@@ -391,7 +391,6 @@
     <string name="scan_miss">Товар не найден. Снимите таблицу пищевой ценности.</string>
     <string name="scan_offline">Поиск недоступен. Можно отсканировать этикетку.</string>
     <string name="scan_product_detail">%1$s ккал · %2$s · Open Food Facts</string>
-    <string name="scan_label_detail">%1$s ккал · %2$s · С этикетки</string>
     <string name="scan_portion">Проверьте массу порции в граммах перед записью.</string>
     <string name="scan_review">Проверить</string>
     <string name="scan_ai_notice">Если этикетка не читается или данных не хватает, фото и описание могут быть отправлены ИИ.</string>

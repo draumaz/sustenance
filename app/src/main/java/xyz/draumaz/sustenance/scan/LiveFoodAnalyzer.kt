@@ -22,7 +22,7 @@ internal data class BarcodeHit(val code: String, val bounds: RectF)
 internal class LiveFoodAnalyzer(
     private val labelName: String,
     scanBarcodes: Boolean,
-    private val reportLabel: (ScannedFood) -> Unit,
+    private val reportLabel: (ScannedFood, RectF) -> Unit,
     private val reportBarcode: (BarcodeHit?, String?) -> Unit,
 ) :
     ImageAnalysis.Analyzer, Closeable {
@@ -32,8 +32,13 @@ internal class LiveFoodAnalyzer(
         ).build(),
     )
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private val panelLine = Regex(
+        """^(nutrition|serving|calories|total|protein|sodium|dietary|saturated)""", RegexOption.IGNORE_CASE
+    )
     private val stableLabel = StableLabel()
     private val stable = StableBarcode()
+    // Keep a responsive outline at up to 15 Hz, sampling the heavier text pass at 3 Hz.
+    // The 400 ms barcode confirmation window remains independent of the frame rate.
     private var lastLabelFrame = 0L
     private var lastWasLabel = false
     private var lastFrame = 0L
@@ -44,13 +49,13 @@ internal class LiveFoodAnalyzer(
     override fun analyze(frame: ImageProxy) {
         val now = SystemClock.elapsedRealtime()
         val image = frame.image
-        if (closed || image == null || now - lastFrame < 180) {
+        if (closed || image == null || now - lastFrame < 65) {
             frame.close()
             return
         }
         // Alternate on slower devices so OCR never starves barcode detection. CameraX
         // keeps only the latest frame while either ML Kit task owns the current image.
-        val readLabel = now - lastLabelFrame >= 550 && (scanner == null || !lastWasLabel)
+        val readLabel = now - lastLabelFrame >= 330 && (scanner == null || !lastWasLabel)
         if (!readLabel && scanner == null) {
             frame.close()
             return
@@ -65,12 +70,24 @@ internal class LiveFoodAnalyzer(
             if (readLabel) {
                 lastLabelFrame = now
                 recognizer.process(input).continueWith(Dispatchers.Default.asExecutor()) { task ->
-                    if (task.isSuccessful) NutritionLabelAnalyzer.parse(task.result, height.toInt(), labelName) else null
+                    if (!task.isSuccessful) return@continueWith null
+                    val label = NutritionLabelAnalyzer.parse(task.result, height.toInt(), labelName)
+                        ?: return@continueWith null
+                    val panel = RectF()
+                    for (block in task.result.textBlocks) {
+                        for (line in block.lines) {
+                            if (!panelLine.containsMatchIn(line.text)) continue
+                            val box = line.boundingBox ?: continue
+                            panel.union(box.left / width, box.top / height, box.right / width, box.bottom / height)
+                        }
+                    }
+                    label to panel
                 }.addOnCompleteListener { task ->
                     try {
                         if (!closed) {
                             val label = if (task.isSuccessful) task.result else null
-                            stableLabel.accept(label)?.let(reportLabel)
+                            val confirmed = stableLabel.accept(label?.first)
+                            if (confirmed != null && label != null) reportLabel(confirmed, label.second)
                         }
                     } finally {
                         frame.close()

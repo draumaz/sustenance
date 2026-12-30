@@ -70,6 +70,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -93,9 +95,11 @@ internal fun Modifier.viewfinderSize(): Modifier = fillMaxWidth(0.9f)
 @Composable
 internal fun CameraPreview(
     barcodeClient: OpenFoodFactsClient,
+    scanGlow: ScanGlow,
     liveScan: Boolean,
     scanBarcodes: Boolean,
     onSuggestion: (ScannedFood?) -> Unit,
+    onItemBounds: (androidx.compose.ui.geometry.Rect) -> Unit,
     modifier: Modifier = Modifier,
     isCapturing: Boolean = false,
     isBatchMode: Boolean = false,
@@ -228,6 +232,7 @@ internal fun CameraPreview(
     ViewfinderLayout(modifier, preview = { frame ->
         Box(
             modifier = frame
+                .onGloballyPositioned { scanGlow.frame = it.boundsInRoot() }
                 .graphicsLayer {
                     scaleX = chompScaleX.value
                     scaleY = chompScaleY.value
@@ -289,7 +294,7 @@ internal fun CameraPreview(
                 )
             }
 
-            BarcodeBounds(hit)
+            ScanHighlights(hit, scanGlow.light)
             val hasFlash = camera?.cameraInfo?.hasFlashUnit() == true
             if (showGallery || hasFlash) {
                 Row(
@@ -305,7 +310,10 @@ internal fun CameraPreview(
         }
     }) {
         if (canScan && liveScan && !isCapturing) {
-            ScanSuggestion(scanBarcodes, { hit = it }, analysis, barcodeClient, onSuggestion)
+            ScanSuggestion(
+                scanBarcodes, { hit = it }, { scanGlow.light = it }, analysis,
+                barcodeClient, onSuggestion, onItemBounds,
+            )
         }
     }
 }
@@ -320,7 +328,9 @@ internal fun ViewfinderLayout(
     Column(
         modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        // A width-limited preview leaves spare height. Give the suggestion equal
+        // space above and below, instead of leaving the extra gap under it.
+        verticalArrangement = Arrangement.SpaceEvenly,
     ) {
         preview(Modifier.weight(1f, fill = false).viewfinderSize())
         suggestion()

@@ -387,7 +387,6 @@
     <string name="scan_miss">No match. Try a photo of the nutrition label.</string>
     <string name="scan_offline">Lookup unavailable. You can still scan the label.</string>
     <string name="scan_product_detail">%1$s kcal · %2$s · Open Food Facts</string>
-    <string name="scan_label_detail">%1$s kcal · %2$s · Nutrition Facts</string>
     <string name="scan_portion">Check the portion in grams before logging.</string>
     <string name="scan_review">Review</string>
     <string name="scan_ai_notice">AI can receive photos and meal details when a label is unreadable or nutrients are missing.</string>
