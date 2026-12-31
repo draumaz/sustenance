@@ -37,6 +37,46 @@ volumes:
   sustenance_data:
 ```
 
+## Update the server
+
+Run these commands from the directory containing your Compose file. Keep the same `SUSTENANCE_AUTH_TOKEN` available in your shell or `.env` file and keep the existing `/data` mount.
+
+- **GitHub build** (`#main:server` above) fetches the latest code from `main` during the build. Skip `git pull`.
+- **Local checkout** (including Quick Start) requires a `git pull --ff-only` in the Sustenance checkout before rebuilding.
+
+Rebuild and restart just the sync server. The second command runs only if the build succeeds.
+
+```bash
+docker compose build --no-cache sustenance-server &&
+docker compose up -d --no-deps sustenance-server
+```
+
+Check the server status and version using the published host port. For a mapping of `8082:8080`, replace `8080` in the URL with `8082` and leave `SUSTENANCE_PORT` at `8080`.
+
+```bash
+curl -fsS http://localhost:8080/health
+```
+
+## Troubleshoot SQLite “out of memory (14)”
+
+If startup logs show `unable to open database file: out of memory (14)`, check write permissions first. The server runs as UID `10001`. SQLite needs write access to both the database and its directory to create journal files.
+
+For a **bind mount** such as `./sustenance/data:/data`, Docker may have created the host directory as root. From the Compose directory, run the following with the actual host path on the left side of your mount. Only use recursive ownership changes on a directory dedicated to Sustenance.
+
+```bash
+docker compose stop sustenance-server &&
+sudo mkdir -p ./sustenance/data &&
+sudo chown -R 10001:10001 ./sustenance/data &&
+docker compose up -d --no-deps sustenance-server
+docker compose logs --tail=20 sustenance-server
+```
+
+The default **named volume** (`sustenance_data:/data`) is managed by Docker. Skip the host directory commands for that setup. To check whether the server user can write to the mounted directory, run
+
+```bash
+docker compose run --rm --no-deps --entrypoint sh sustenance-server -c 'id && ls -ld /data && test -w /data'
+```
+
 ## Connect a device
 
 Repeat these steps on each Android device.
