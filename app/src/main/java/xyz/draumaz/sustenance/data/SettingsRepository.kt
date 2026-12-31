@@ -420,12 +420,13 @@ class SettingsRepository(private val context: Context) {
         return obj to updatedAt
     }
 
-    /** Applies app settings pulled from the sync server if newer (or when [force] is true on initial opt-in). */
-    suspend fun applySyncedSettings(obj: JSONObject, updatedAtEpochMs: Long, force: Boolean = false): Boolean {
+    /** The initial pull prefers server settings even when the local timestamp is newer. */
+    suspend fun applySyncedSettings(obj: JSONObject, updatedAtEpochMs: Long, initialPull: Boolean = false): Boolean {
+        if (obj.length() == 0) return false
         var applied = false
         context.settingsDataStore.edit { prefs ->
             val localUpdated = prefs[settingsUpdatedAtKey] ?: 0L
-            if (force || updatedAtEpochMs >= localUpdated) {
+            if (initialPull || updatedAtEpochMs >= localUpdated) {
                 if (obj.has("dynamic_color")) prefs[dynamicColorKey] = obj.optBoolean("dynamic_color")
                 if (obj.has("weight_unit")) {
                     WeightUnit.fromStored(obj.optString("weight_unit"))?.let {
@@ -467,6 +468,8 @@ class SettingsRepository(private val context: Context) {
                         arr.optString(i).takeIf { it.isNotBlank() }
                     }.toSet()
                 }
+                // Commit setup with the restore so a restart cannot leave the reminder behind.
+                if (initialPull) prefs.finishGoalSetup(deferred = false)
                 prefs[settingsUpdatedAtKey] = updatedAtEpochMs
                 applied = true
             }
@@ -513,17 +516,19 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
-    /** True once the user taps "Not now" on goal setup, until they save goals from it. */
+    /** True once the user taps "Not now" on goal setup, until they save goals or restore settings. */
     val goalSetupDeferred: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
         prefs[goalSetupDeferredKey] ?: false
     }
 
     /** Closes the goal setup step; [deferred] keeps a prompt in Settings to finish it later. */
     suspend fun finishGoalSetup(deferred: Boolean) {
-        context.settingsDataStore.edit { prefs ->
-            prefs[goalSetupPendingKey] = false
-            prefs[goalSetupDeferredKey] = deferred
-        }
+        context.settingsDataStore.edit { it.finishGoalSetup(deferred) }
+    }
+
+    private fun MutablePreferences.finishGoalSetup(deferred: Boolean) {
+        this[goalSetupPendingKey] = false
+        this[goalSetupDeferredKey] = deferred
     }
 
     suspend fun setKetoMode(enabled: Boolean) {

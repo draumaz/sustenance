@@ -164,7 +164,7 @@ class ServerSyncManager(
                     val activeSettings = remote.records.lastOrNull { !it.deleted && it.payload != null }
                     if (activeSettings?.payload != null) {
                         SyncModels.parseSettingsPayload(activeSettings.payload)?.let { (obj, updatedMs) ->
-                            if (settings.applySyncedSettings(obj, updatedMs, force = true)) {
+                            if (settings.applySyncedSettings(obj, updatedMs, initialPull = true)) {
                                 initialExtraPulled++
                             }
                         }
