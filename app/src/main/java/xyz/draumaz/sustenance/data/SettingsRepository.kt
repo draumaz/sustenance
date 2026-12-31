@@ -11,6 +11,9 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import xyz.draumaz.sustenance.util.AiAnalyzers
 import org.json.JSONArray
 import org.json.JSONObject
 import xyz.draumaz.sustenance.R
@@ -73,6 +76,8 @@ private val apiKeyKey = stringPreferencesKey("api_key")
 // the Gemini one; "google" reuses apiKeyKey because AI Studio's OpenAI-compatible endpoint takes
 // the same key the native Gemini SDK uses.
 private val openRouterApiKeyKey = stringPreferencesKey("openrouter_api_key")
+private val selfHostedUrlKey = stringPreferencesKey("self_hosted_url")
+private val selfHostedApiKey = stringPreferencesKey("self_hosted_api_key")
 private val openAiApiKeyKey = stringPreferencesKey("openai_api_key")
 private val anthropicApiKeyKey = stringPreferencesKey("anthropic_api_key")
 private val syncServerTokenKey = stringPreferencesKey("sync_server_token")
@@ -135,6 +140,7 @@ class SettingsRepository(private val context: Context) {
     private val geminiModelKey = stringPreferencesKey("gemini_model")
     private val geminiModelVerificationStatusKey = stringPreferencesKey("gemini_model_verification_status")
     private val openRouterModelKey = stringPreferencesKey("model_openrouter")
+    private val selfHostedModelKey = stringPreferencesKey("model_self_hosted")
     private val openAiModelKey = stringPreferencesKey("model_openai")
     private val anthropicModelKey = stringPreferencesKey("model_anthropic")
     private val pinnedHistoryItemsKey = stringSetPreferencesKey("pinned_history_items")
@@ -262,6 +268,35 @@ class SettingsRepository(private val context: Context) {
         prefs[aiProviderKey] ?: AiProviders.PROVIDER_GEMINI
     }
 
+    val selfHostedUrl = context.secretsDataStore.data.map { it[selfHostedUrlKey].orEmpty() }
+
+    suspend fun setSelfHostedUrl(url: String) {
+        context.secretsDataStore.edit { prefs ->
+            // A key entered for one server must never follow an endpoint edit to another.
+            if (AiProviders.normalizeUrl(prefs[selfHostedUrlKey]) != AiProviders.normalizeUrl(url)) {
+                prefs.remove(selfHostedApiKey)
+            }
+            prefs[selfHostedUrlKey] = url
+        }
+    }
+
+    data class AiConfig(val provider: String, val model: String, private val key: String, private val url: String) {
+        fun analyzer() = AiAnalyzers.forProvider(provider, key, model, url)
+        override fun toString() = "AiConfig(provider=$provider)"
+    }
+
+    // Resolve the selected provider and its credentials together. Independent collectors
+    // could briefly send the previous provider's key to a newly selected server.
+    val aiConfig: Flow<AiConfig?> = combine(context.settingsDataStore.data, context.secretsDataStore.data) { prefs, secrets ->
+        if (prefs[apiKeyEnabledKey] != true) return@combine null
+        val provider = prefs[aiProviderKey] ?: AiProviders.PROVIDER_GEMINI
+        val model = prefs[modelKeyFor(provider)].orEmpty().trim()
+        val key = secrets[secretKeyFor(provider)].orEmpty().trim()
+        val url = if (provider == AiProviders.PROVIDER_SELF_HOSTED) secrets[selfHostedUrlKey].orEmpty() else ""
+        if (!AiAnalyzers.isConfigured(provider, key, model, url)) return@combine null
+        AiConfig(provider, model, key, url)
+    }.distinctUntilChanged()
+
     /** The key for [providerId]; "gemini" and "google" share the one AI Studio key. */
     fun apiKeyFor(providerId: String): Flow<String> = context.secretsDataStore.data.map { prefs ->
         prefs[secretKeyFor(providerId)] ?: ""
@@ -291,6 +326,7 @@ class SettingsRepository(private val context: Context) {
 
     private fun secretKeyFor(providerId: String) = when (providerId) {
         AiProviders.PROVIDER_OPENROUTER -> openRouterApiKeyKey
+        AiProviders.PROVIDER_SELF_HOSTED -> selfHostedApiKey
         AiProviders.PROVIDER_OPENAI -> openAiApiKeyKey
         AiProviders.PROVIDER_ANTHROPIC -> anthropicApiKeyKey
         // Gemini's key is the AI Studio key; everything else has its own.
@@ -300,6 +336,7 @@ class SettingsRepository(private val context: Context) {
     private fun modelKeyFor(providerId: String) = when (providerId) {
         AiProviders.PROVIDER_GEMINI -> geminiModelKey
         AiProviders.PROVIDER_OPENROUTER -> openRouterModelKey
+        AiProviders.PROVIDER_SELF_HOSTED -> selfHostedModelKey
         AiProviders.PROVIDER_OPENAI -> openAiModelKey
         AiProviders.PROVIDER_ANTHROPIC -> anthropicModelKey
         else -> geminiModelKey
@@ -413,6 +450,7 @@ class SettingsRepository(private val context: Context) {
             put("ai_provider", prefs[aiProviderKey] ?: AiProviders.PROVIDER_GEMINI)
             put("gemini_model", prefs[geminiModelKey] ?: GeminiManager.DEFAULT_MODEL)
             put("model_openrouter", prefs[openRouterModelKey] ?: "")
+            put("model_self_hosted", prefs[selfHostedModelKey] ?: "")
             put("model_openai", prefs[openAiModelKey] ?: "")
             put("model_anthropic", prefs[anthropicModelKey] ?: "")
             put("pinned_history_items", JSONArray((prefs[pinnedHistoryItemsKey] ?: emptySet()).sorted()))
@@ -461,6 +499,7 @@ class SettingsRepository(private val context: Context) {
                 if (obj.has("ai_provider")) prefs[aiProviderKey] = obj.optString("ai_provider", AiProviders.PROVIDER_GEMINI)
                 if (obj.has("gemini_model")) prefs[geminiModelKey] = obj.optString("gemini_model", GeminiManager.DEFAULT_MODEL)
                 if (obj.has("model_openrouter")) prefs[openRouterModelKey] = obj.optString("model_openrouter", "")
+                if (obj.has("model_self_hosted")) prefs[selfHostedModelKey] = obj.optString("model_self_hosted", "")
                 if (obj.has("model_openai")) prefs[openAiModelKey] = obj.optString("model_openai", "")
                 if (obj.has("model_anthropic")) prefs[anthropicModelKey] = obj.optString("model_anthropic", "")
                 obj.optJSONArray("pinned_history_items")?.let { arr ->

@@ -129,6 +129,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import kotlin.math.roundToInt
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -209,6 +210,13 @@ fun SettingsScreen(
     val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(settingsRepo))
     val dynamicColor by vm.dynamicColor.collectAsStateWithLifecycle()
     val goalSetupDeferred by settingsRepo.goalSetupDeferred.collectAsStateWithLifecycle(initialValue = null)
+
+    // Sync and self-hosted AI may independently need access to a LAN server.
+    val localNetworkPerm = "android.permission.ACCESS_LOCAL_NETWORK"
+    fun needsNetworkPermission() = Build.VERSION.SDK_INT >= 37 &&
+        androidx.core.content.ContextCompat.checkSelfPermission(context, localNetworkPerm) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+    val localNetworkLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     // The notification settings alone can be on while Android blocks the app's notifications:
     // settings come back from a backup but runtime grants don't, and the user can turn them off
@@ -615,22 +623,37 @@ fun SettingsScreen(
         SettingsCard(SettingsGroup.Logging) {
             val apiKeyEnabled by vm.apiKeyEnabled.collectAsStateWithLifecycle()
             val aiProviderId by vm.aiProvider.collectAsStateWithLifecycle()
+            val selfHosted = aiProviderId == AiProviders.PROVIDER_SELF_HOSTED
+            val storedUrl by vm.selfHostedUrl.collectAsStateWithLifecycle(initialValue = "")
+            var editedUrl by remember(aiProviderId) { mutableStateOf<String?>(null) }
+            val baseUrl = editedUrl ?: storedUrl
+            val invalidUrl = selfHosted && !AiProviders.validBaseUrl(baseUrl)
             // Key, model and verification status all belong to the selected provider; every
             // flow below is re-collected when the provider changes.
             // Remembered per provider: the flows are cold DataStore reads, and a fresh instance
             // each recomposition would restart their collection.
-            val apiKey by remember(aiProviderId) { vm.apiKeyFor(aiProviderId) }.collectAsStateWithLifecycle(initialValue = "")
-            val aiModel by remember(aiProviderId) { vm.modelFor(aiProviderId) }.collectAsStateWithLifecycle(initialValue = "")
+            val apiKey by key(aiProviderId) {
+                remember { vm.apiKeyFor(aiProviderId) }.collectAsStateWithLifecycle(initialValue = "")
+            }
+            val aiModel by key(aiProviderId) {
+                remember { vm.modelFor(aiProviderId) }.collectAsStateWithLifecycle(initialValue = "")
+            }
             // Local edits win over the stored values, so a save landing mid-typing can't reset the field.
             var editedApiKey by remember(aiProviderId) { mutableStateOf<String?>(null) }
             val tempApiKey = editedApiKey ?: apiKey
-            val apiKeyVerificationStatus by remember(aiProviderId) { vm.apiKeyVerificationStatusFor(aiProviderId) }.collectAsStateWithLifecycle(initialValue = VerificationStatus.IDLE)
-            var isApiKeyVerifying by remember { mutableStateOf(false) }
+            val apiKeyVerificationStatus by key(aiProviderId) {
+                remember { vm.apiKeyVerificationStatusFor(aiProviderId) }.collectAsStateWithLifecycle(initialValue = VerificationStatus.IDLE)
+            }
 
             var editedModel by remember(aiProviderId) { mutableStateOf<String?>(null) }
             val tempModel = editedModel ?: aiModel
-            val modelVerificationStatus by remember(aiProviderId) { vm.modelVerificationStatusFor(aiProviderId) }.collectAsStateWithLifecycle(initialValue = VerificationStatus.IDLE)
-            var isModelVerifying by remember { mutableStateOf(false) }
+            val modelVerificationStatus by key(aiProviderId) {
+                remember { vm.modelVerificationStatusFor(aiProviderId) }.collectAsStateWithLifecycle(initialValue = VerificationStatus.IDLE)
+            }
+            // Editing the destination while a check runs invalidates its result.
+            val verificationScope = key(aiProviderId, baseUrl, tempApiKey, tempModel) { rememberCoroutineScope() }
+            var isApiKeyVerifying by remember(aiProviderId, baseUrl, tempApiKey, tempModel) { mutableStateOf(false) }
+            var isModelVerifying by remember(aiProviderId, baseUrl, tempApiKey, tempModel) { mutableStateOf(false) }
             var showModelPicker by remember { mutableStateOf(false) }
             var providerMenuExpanded by remember { mutableStateOf(false) }
             val catalog = remember { AiModelCatalog() }
@@ -644,20 +667,25 @@ fun SettingsScreen(
                 setVerifying: (Boolean) -> Unit,
             ) {
                 val key = tempApiKey.trim()
-                if (key.isBlank()) {
+                if (invalidUrl) {
+                    Toast.makeText(context, R.string.self_hosted_invalid_url, Toast.LENGTH_SHORT).show()
+                    setStatus(VerificationStatus.ERROR)
+                    return
+                }
+                if (!selfHosted && key.isBlank()) {
                     Toast.makeText(context, R.string.api_key_missing, Toast.LENGTH_SHORT).show()
                     setStatus(VerificationStatus.ERROR)
                     return
                 }
-                val analyzer = AiAnalyzers.forProvider(aiProviderId, key, tempModel.trim())
+                val analyzer = AiAnalyzers.forProvider(aiProviderId, key, tempModel.trim(), baseUrl)
                 if (analyzer == null) {
-                    // Key is there but the model isn't: nothing to verify against.
                     Toast.makeText(context, R.string.invalid_model_name, Toast.LENGTH_SHORT).show()
                     setStatus(VerificationStatus.ERROR)
                     return
                 }
+                if (selfHosted && needsNetworkPermission()) localNetworkLauncher.launch(localNetworkPerm)
                 setVerifying(true)
-                scope.launch {
+                verificationScope.launch {
                     val result = analyzer.verifyModel()
                     setVerifying(false)
                     if (result.isSuccess) {
@@ -691,7 +719,7 @@ fun SettingsScreen(
                 icon = Icons.Rounded.Key,
                 title = stringResource(R.string.enable_food_logging),
                 subtitle = stringResource(
-                    if (apiKeyEnabled && apiKey.isBlank()) R.string.food_logging_needs_key
+                    if (apiKeyEnabled && !selfHosted && apiKey.isBlank()) R.string.food_logging_needs_key
                     else R.string.scan_ai_notice
                 ),
                 checked = apiKeyEnabled,
@@ -741,6 +769,9 @@ fun SettingsScreen(
                                             editedApiKey = null
                                             editedModel = null
                                             vm.setAiProvider(option.id)
+                                            if (option.id == AiProviders.PROVIDER_SELF_HOSTED && needsNetworkPermission()) {
+                                                localNetworkLauncher.launch(localNetworkPerm)
+                                            }
                                         }
                                     },
                                 )
@@ -748,6 +779,30 @@ fun SettingsScreen(
                         }
                     }
                     Spacer(Modifier.size(8.dp))
+                }
+
+                if (selfHosted) {
+                    OutlinedTextField(
+                        value = baseUrl,
+                        onValueChange = { url ->
+                            if (AiProviders.normalizeUrl(url) != AiProviders.normalizeUrl(baseUrl)) {
+                                editedApiKey = ""
+                            }
+                            editedUrl = url
+                            vm.setSelfHostedUrl(url)
+                            vm.setModelVerificationStatusFor(aiProviderId, VerificationStatus.IDLE)
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 24.dp, top = 8.dp, bottom = 8.dp),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        label = { Text(stringResource(R.string.self_hosted_url)) },
+                        placeholder = { Text(stringResource(R.string.self_hosted_example)) },
+                        isError = baseUrl.isNotBlank() && invalidUrl,
+                        supportingText = { Text(stringResource(
+                            if (baseUrl.isNotBlank() && invalidUrl) R.string.self_hosted_invalid_url
+                            else R.string.self_hosted_hint
+                        )) },
+                    )
                 }
 
                 Row(
@@ -762,6 +817,7 @@ fun SettingsScreen(
                         onValueChange = {
                             editedApiKey = it
                             vm.setApiKeyFor(aiProviderId, it)
+                            if (selfHosted) vm.setModelVerificationStatusFor(aiProviderId, VerificationStatus.IDLE)
                             if (apiKeyVerificationStatus != VerificationStatus.IDLE) {
                                 vm.setApiKeyVerificationStatusFor(aiProviderId, VerificationStatus.IDLE)
                             }
@@ -769,15 +825,16 @@ fun SettingsScreen(
                         modifier = Modifier.weight(1f),
                         placeholder = { Text(stringResource(keyPlaceholderRes(aiProviderId)), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)) },
                         singleLine = true,
-                        label = { Text(stringResource(R.string.api_key)) },
+                        label = { Text(stringResource(if (selfHosted) R.string.self_hosted_key else R.string.api_key)) },
                         // Photos are the most personal thing the app sends anywhere, so say
                         // plainly where they can end up.
                         supportingText = { Text(stringResource(
-                            if (isGemini) R.string.api_key_privacy_note
+                            if (selfHosted) R.string.self_hosted_privacy
+                            else if (isGemini) R.string.api_key_privacy_note
                             else R.string.ai_key_privacy_note
                         )) },
                         visualTransformation = if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        colors = verificationFieldColors(apiKeyVerificationStatus),
+                        colors = verificationFieldColors(if (selfHosted) VerificationStatus.IDLE else apiKeyVerificationStatus),
                         trailingIcon = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {
@@ -786,7 +843,7 @@ fun SettingsScreen(
                                         contentDescription = if (apiKeyVisible) stringResource(R.string.hide_api_key) else stringResource(R.string.show_api_key)
                                     )
                                 }
-                                VerifyButton(
+                                if (!selfHosted) VerifyButton(
                                     status = apiKeyVerificationStatus,
                                     isVerifying = isApiKeyVerifying,
                                     contentDescription = stringResource(R.string.verify_api_key),
@@ -831,9 +888,9 @@ fun SettingsScreen(
                         colors = verificationFieldColors(modelVerificationStatus),
                         trailingIcon = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (!isGemini) {
+                                if (!isGemini && !selfHosted) {
                                     // OpenRouter's catalog (filtered to vision models) is the
-                                    // browse source for every non-native provider.
+                                    // browse source for the cloud providers.
                                     IconButton(onClick = { showModelPicker = true }) {
                                         Icon(
                                             imageVector = Icons.Rounded.Search,
@@ -847,7 +904,7 @@ fun SettingsScreen(
                                     contentDescription = stringResource(R.string.verify_model),
                                     onClick = {
                                         verifyAi(
-                                            R.string.invalid_model_name,
+                                            if (selfHosted) R.string.self_hosted_failed else R.string.invalid_model_name,
                                             { vm.setModelVerificationStatusFor(aiProviderId, it) },
                                         ) { isModelVerifying = it }
                                     },
@@ -862,7 +919,7 @@ fun SettingsScreen(
 
             }
 
-            if (showModelPicker) {
+            if (showModelPicker && !selfHosted) {
                 AiModelPickerDialog(
                     provider = AiProviders.byId(aiProviderId) ?: AiProviders.GEMINI,
                     initialModel = tempModel,
@@ -945,27 +1002,11 @@ fun SettingsScreen(
                 hasSyncWritePermissions = syncWritePerms.all { it in granted }
             }
 
-            // Android 17 (API 37) requires ACCESS_LOCAL_NETWORK to reach LAN IPs (e.g. 192.168.x.x).
-            val localNetworkPerm = "android.permission.ACCESS_LOCAL_NETWORK"
-            val needsLocalNetworkPerm = Build.VERSION.SDK_INT >= 37
-            var hasLocalNetworkPerm by remember {
-                mutableStateOf(
-                    !needsLocalNetworkPerm ||
-                        androidx.core.content.ContextCompat.checkSelfPermission(context, localNetworkPerm) ==
-                        android.content.pm.PackageManager.PERMISSION_GRANTED
-                )
-            }
-            val localNetworkLauncher = rememberLauncherForActivityResult(
-                ActivityResultContracts.RequestPermission()
-            ) { granted ->
-                hasLocalNetworkPerm = granted
-            }
-
             LaunchedEffect(syncEnabled) {
                 if (syncEnabled) {
                     val granted = runCatching { appContext.healthConnect.grantedPermissions() }.getOrDefault(emptySet())
                     hasSyncWritePermissions = syncWritePerms.all { it in granted }
-                    if (needsLocalNetworkPerm && !hasLocalNetworkPerm) {
+                    if (needsNetworkPermission()) {
                         localNetworkLauncher.launch(localNetworkPerm)
                     }
                 }
@@ -1040,7 +1081,7 @@ fun SettingsScreen(
                     FilledTonalButton(
                         enabled = !testingConnection && activeUrl.isNotEmpty() && activeToken.isNotEmpty(),
                         onClick = {
-                            if (needsLocalNetworkPerm && !hasLocalNetworkPerm) {
+                            if (needsNetworkPermission()) {
                                 localNetworkLauncher.launch(localNetworkPerm)
                                 return@FilledTonalButton
                             }
@@ -1922,6 +1963,7 @@ private fun VerifyButton(
 /** Provider names in the picker come from resources, not the [AiProviders.Provider] labels. */
 @androidx.annotation.StringRes
 private fun providerLabelRes(providerId: String): Int = when (providerId) {
+    AiProviders.PROVIDER_SELF_HOSTED -> R.string.provider_self_hosted
     AiProviders.PROVIDER_OPENROUTER -> R.string.provider_openrouter
     AiProviders.PROVIDER_OPENAI -> R.string.provider_openai
     AiProviders.PROVIDER_ANTHROPIC -> R.string.provider_anthropic
@@ -1930,6 +1972,7 @@ private fun providerLabelRes(providerId: String): Int = when (providerId) {
 
 @androidx.annotation.StringRes
 private fun keyPlaceholderRes(providerId: String): Int = when (providerId) {
+    AiProviders.PROVIDER_SELF_HOSTED -> R.string.self_hosted_key_hint
     AiProviders.PROVIDER_OPENROUTER -> R.string.key_placeholder_openrouter
     AiProviders.PROVIDER_OPENAI -> R.string.key_placeholder_openai
     AiProviders.PROVIDER_ANTHROPIC -> R.string.key_placeholder_anthropic
@@ -1939,6 +1982,7 @@ private fun keyPlaceholderRes(providerId: String): Int = when (providerId) {
 
 @androidx.annotation.StringRes
 private fun modelPlaceholderRes(providerId: String): Int = when (providerId) {
+    AiProviders.PROVIDER_SELF_HOSTED -> R.string.model_placeholder_self_hosted
     AiProviders.PROVIDER_OPENROUTER -> R.string.model_placeholder_openrouter
     AiProviders.PROVIDER_OPENAI -> R.string.model_placeholder_openai
     AiProviders.PROVIDER_ANTHROPIC -> R.string.model_placeholder_anthropic

@@ -385,6 +385,11 @@ class SettingsViewModel(
     // Provider-aware AI settings. The per-provider flows are passed through as cold Flows because
     // the screen re-collects them whenever the chosen provider changes; only the provider itself
     // is held eagerly, since every card depends on it.
+    val selfHostedUrl = repository.selfHostedUrl
+    fun setSelfHostedUrl(url: String) {
+        viewModelScope.launch { repository.setSelfHostedUrl(url) }
+    }
+
     val aiProvider = repository.aiProvider.stateIn(viewModelScope, SharingStarted.Eagerly, AiProviders.PROVIDER_GEMINI)
 
     fun apiKeyFor(providerId: String): Flow<String> = repository.apiKeyFor(providerId)

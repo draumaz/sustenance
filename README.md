@@ -4,7 +4,7 @@
 
 Sustenance tracks nutrition, weight, and fasting on Android using [Health Connect](https://developer.android.com/health-connect). You can follow your progress and set goals without an AI key or a sync server.
 
-Optional AI food logging and daily summaries work with **Google AI Studio (Gemini), OpenRouter, OpenAI, or Anthropic**.
+Optional AI food logging and daily summaries work with **Google AI Studio (Gemini), OpenRouter, OpenAI, Anthropic, or a self-hosted OpenAI-compatible server**.
 
 | Today | Insights | Food details |
 |:---:|:---:|:---:|
@@ -31,7 +31,7 @@ Tap **+ Log** on Today. Both scanning options open an editable Nutrition Facts r
 ### Set up an optional provider
 
 1. Open **Settings → Food logging AI** and turn on **Use AI for food logging**.
-2. Choose a **Provider** and enter an API key from that provider. Sustenance remembers a separate key and model for each provider.
+2. Choose a **Provider** and enter an API key if the provider requires one. Sustenance remembers a separate key and model for each provider.
 3. Choose a model that accepts images. Tap the check mark beside the key or model to test them together.
 
 | Provider | What to enter in the model field |
@@ -39,6 +39,9 @@ Tap **+ Log** on Today. Both scanning options open an editable Nutrition Facts r
 | [Google AI Studio](https://aistudio.google.com/app/api-keys) | The Gemini model name without the `gemini-` prefix |
 | OpenRouter | The full `author/model` ID |
 | OpenAI or Anthropic | The model ID used by that provider |
+| Self-hosted | The exact model ID on your server, including any tag, e.g. `qwen3-vl:4b` |
+
+For **Self-hosted**, enter the **API base URL** on each device, e.g. `http://server:11434/v1` for Ollama. Replace `server` with a hostname or IP reachable from the phone. Sustenance appends `/chat/completions`. Leave the key blank for an unauthenticated server. Changing the URL clears the saved key. Use HTTPS or a trusted private network and allow local network access if prompted.
 
 For OpenRouter, OpenAI, and Anthropic, **Browse models** lists image-capable models from OpenRouter’s catalog.
 
@@ -79,7 +82,7 @@ The optional [Go and SQLite server](server/README.md) syncs meals, weight record
 - Sustenance reads nutrition, total calories burned, and weight from Health Connect with your permission. Logging meals requires nutrition write access. Sync can also request write access for weight and calories burned. Background reads and older history have separate permissions.
 - **Settings → Logging → Barcode suggestions** is on by default. Stable barcode numbers go to [Open Food Facts](https://world.openfoodfacts.org/) for product data ([ODbL terms](https://world.openfoodfacts.org/terms-of-use)). Camera frames stay on the device.
 - AI logging sends submitted photos and typed descriptions to the provider you select. For missing nutrients, it can send the submitted label photo or the matched product details and known nutrients. Requesting a summary sends your goals, daily totals, and meal details to that provider.
-- Sustenance stores your API keys and daily summary locally and excludes both from Android backups and server sync.
+- Sustenance stores your API keys, self-hosted URL, and daily summary locally and excludes them from Android backups and server sync.
 
 ## Tech
 

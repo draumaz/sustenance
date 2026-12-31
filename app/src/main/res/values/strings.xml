@@ -182,6 +182,16 @@
     <string name="provider_openrouter">OpenRouter</string>
     <string name="provider_openai">OpenAI</string>
     <string name="provider_anthropic">Anthropic</string>
+    <string name="provider_self_hosted">Self-hosted</string>
+    <string name="self_hosted_url">API base URL</string>
+    <string name="self_hosted_example">http://server:11434/v1</string>
+    <string name="self_hosted_invalid_url">Enter an HTTP or HTTPS base URL with a valid host and port.</string>
+    <string name="self_hosted_hint">Use the OpenAI-compatible base URL, including the port and path (usually /v1).</string>
+    <string name="self_hosted_key">API key (optional)</string>
+    <string name="self_hosted_key_hint">Leave blank for Ollama</string>
+    <string name="self_hosted_privacy">Photos and meal details go to this server. Use HTTPS or a private network. Changing servers clears the key.</string>
+    <string name="self_hosted_failed">Could not verify the server and model.</string>
+    <string name="model_placeholder_self_hosted">qwen3-vl:4b</string>
     <string name="ai_key_privacy_note">Your photos and prompts are sent to the chosen provider under its terms.</string>
     <string name="ai_model">Model</string>
     <string name="key_placeholder_aistudio">AQ.</string>

@@ -141,7 +141,6 @@ import xyz.draumaz.sustenance.scan.ScanEdits
 import xyz.draumaz.sustenance.util.FoodNutrients
 import xyz.draumaz.sustenance.util.FoodSource
 import androidx.compose.ui.geometry.Rect
-import xyz.draumaz.sustenance.util.AiAnalyzers
 import xyz.draumaz.sustenance.util.AiProviders
 import xyz.draumaz.sustenance.util.GeminiErrorKind
 import xyz.draumaz.sustenance.util.GeminiQuotaException
@@ -575,12 +574,9 @@ private fun MainNav(
         }
     }
 
-    val apiKeyEnabled by settingsRepo.apiKeyEnabled.collectAsStateWithLifecycle(initialValue = false)
-    // Key and model belong to whichever provider is selected; both flows are re-collected when
-    // the provider changes, so a Gemini install keeps its key while others stay empty.
-    val aiProviderId by settingsRepo.aiProvider.collectAsStateWithLifecycle(initialValue = AiProviders.PROVIDER_GEMINI)
-    val apiKey by settingsRepo.apiKeyFor(aiProviderId).collectAsStateWithLifecycle(initialValue = "")
-    val aiModel by settingsRepo.modelFor(aiProviderId).collectAsStateWithLifecycle(initialValue = "")
+    val aiConfig by settingsRepo.aiConfig.collectAsStateWithLifecycle(initialValue = null)
+    val aiProviderId = aiConfig?.provider
+    val aiModel = aiConfig?.model.orEmpty()
     // A barcode describes one product. Never silently replace a photo batch or typed meal.
     val liveScan = !strictFastingActive && isCameraActive && !isHistoryActive &&
         !isAnalyzing && !isCapturing && capturedBitmaps.isEmpty() && pendingNutrients == null
@@ -597,7 +593,7 @@ private fun MainNav(
     }
 
     suspend fun analyzePhotos(photos: List<Bitmap>, selected: ScannedFood? = null) {
-        val analyzer = if (apiKeyEnabled) AiAnalyzers.forProvider(aiProviderId, apiKey, aiModel) else null
+        val analyzer = aiConfig?.analyzer()
         // Capture the source before analysis removes the camera and its toolbar.
         val origin = when (selected?.food?.source) {
             FoodSource.LABEL -> labelBounds

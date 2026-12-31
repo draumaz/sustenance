@@ -6,6 +6,8 @@ import android.util.Log
 import androidx.core.graphics.scale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -119,22 +121,31 @@ internal fun looksLikeSchemaRejection(error: Throwable): Boolean {
 }
 
 object AiAnalyzers {
+    fun isConfigured(providerId: String?, apiKey: String, model: String, baseUrl: String): Boolean {
+        if (model.isBlank()) return false
+        return when (providerId) {
+            AiProviders.PROVIDER_SELF_HOSTED -> AiProviders.validBaseUrl(baseUrl)
+            else -> apiKey.isNotBlank() && AiProviders.ALL.any { it.id == providerId }
+        }
+    }
 
     /**
      * The analyzer for [providerId] with [apiKey] and the model as entered in Settings. Null when
      * the provider is unknown or the inputs can't form a request, so callers can treat it as
      * "not configured".
      */
-    fun forProvider(providerId: String?, apiKey: String, model: String): FoodAnalyzer? {
+    fun forProvider(providerId: String?, apiKey: String, model: String, baseUrl: String = ""): FoodAnalyzer? {
         val key = apiKey.trim()
         val name = model.trim()
-        if (key.isEmpty() || name.isEmpty()) return null
+        if (!isConfigured(providerId, key, name, baseUrl)) return null
         return when (providerId) {
+            AiProviders.PROVIDER_SELF_HOSTED ->
+                OpenAiCompatFoodAnalyzer(AiProviders.normalizeUrl(baseUrl), key, name, selfHosted = true)
             AiProviders.PROVIDER_GEMINI -> GeminiFoodAnalyzer(key, name)
             AiProviders.PROVIDER_OPENROUTER ->
-                OpenAiCompatFoodAnalyzer(AiProviders.OPENROUTER, key, name)
+                OpenAiCompatFoodAnalyzer(checkNotNull(AiProviders.OPENROUTER.baseUrl), key, name)
             AiProviders.PROVIDER_OPENAI ->
-                OpenAiCompatFoodAnalyzer(AiProviders.OPENAI, key, name)
+                OpenAiCompatFoodAnalyzer(checkNotNull(AiProviders.OPENAI.baseUrl), key, name)
             AiProviders.PROVIDER_ANTHROPIC ->
                 AnthropicFoodAnalyzer(key, AiProviders.toProviderModelId(AiProviders.ANTHROPIC, name))
             else -> null
@@ -163,16 +174,17 @@ private class GeminiFoodAnalyzer(apiKey: String, model: String) : FoodAnalyzer {
  * output get one retry without it, and the tolerant parser digs the JSON out of the prose.
  */
 private class OpenAiCompatFoodAnalyzer(
-    private val provider: AiProviders.Provider,
+    private val baseUrl: String,
     private val apiKey: String,
     private val model: String,
+    private val selfHosted: Boolean = false,
 ) : FoodAnalyzer {
 
     override suspend fun verifyModel(): Result<Unit> = withContext(Dispatchers.IO) {
         chat(
             messages = JSONArray().put(JSONObject()
                 .put("role", "user")
-                .put("content", "ping")),
+                .put("content", if (selfHosted) "Reply only with pong." else "ping")),
             responseFormat = null,
         ).fold(
             onSuccess = { (text, _) -> if (text.isNotBlank()) Result.success(Unit) else Result.failure(Exception("Empty response")) },
@@ -308,28 +320,65 @@ private class OpenAiCompatFoodAnalyzer(
         return copy
     }
 
-    /** One chat/completions POST; [responseFormat] is a raw json_schema response_format object. */
+    // Local models may take several minutes to finish. Reading SSE chunks keeps the
+    // timeout relative to the last token. Only content belongs in the nutrition JSON.
+    private suspend fun readCompletionStream(input: java.io.InputStream): Pair<String, String?> {
+        val content = StringBuilder()
+        var served: String? = null
+        var finished = false
+        input.bufferedReader().use { reader ->
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val line = reader.readLine() ?: break
+                if (!line.startsWith("data:")) continue
+                val data = line.substring(5).trim()
+                if (data == "[DONE]") {
+                    finished = true
+                    break
+                }
+                if (data.isEmpty()) continue
+                val event = JSONObject(data)
+                if (event.has("error")) throw parseProviderError(500, data)
+                if (served == null) served = event.optString("model").takeIf { it.isNotBlank() }
+                val choice = event.optJSONArray("choices")?.optJSONObject(0) ?: continue
+                val delta = choice.optJSONObject("delta")
+                (delta?.opt("content") as? String)?.let(content::append)
+                if (!choice.isNull("finish_reason")) finished = true
+            }
+        }
+        if (!finished || content.isBlank()) throw java.io.IOException("No response from the model")
+        return content.toString() to served
+    }
+
     /** One chat/completions POST; returns the reply text and the model that served it. */
     private suspend fun chat(messages: JSONArray, responseFormat: String?): Result<Pair<String, String?>> =
         withContext(Dispatchers.IO) {
             val body = JSONObject()
                 .put("model", model)
                 .put("messages", messages)
+            if (selfHosted) body.put("stream", true)
             if (responseFormat != null) {
                 body.put("response_format", JSONObject(responseFormat))
             }
-            val connection = URL("${AiProviders.normalizeUrl(provider.baseUrl)}/chat/completions")
+            val connection = URL("$baseUrl/chat/completions")
                 .openConnection() as HttpURLConnection
             try {
                 connection.requestMethod = "POST"
                 connection.connectTimeout = 15_000
-                // Vision requests with several photos can take a while on slow endpoints.
-                connection.readTimeout = 120_000
+                // A local runner may have to load the model before it can process the photos.
+                connection.readTimeout = if (selfHosted) 300_000 else 120_000
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json")
-                connection.setRequestProperty("Authorization", "Bearer $apiKey")
+                if (selfHosted) connection.instanceFollowRedirects = false
+                if (apiKey.isNotEmpty()) connection.setRequestProperty("Authorization", "Bearer $apiKey")
                 connection.outputStream.use { it.write(body.toString().toByteArray()) }
                 val code = connection.responseCode
+                // Some compatible servers ignore stream=true and send an ordinary JSON reply.
+                if (selfHosted && code in 200..299 &&
+                    connection.contentType?.startsWith("text/event-stream", ignoreCase = true) == true
+                ) {
+                    return@withContext Result.success(readCompletionStream(connection.inputStream))
+                }
                 val stream = if (code in 200..299) connection.inputStream else connection.errorStream
                 val responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 if (code !in 200..299) {

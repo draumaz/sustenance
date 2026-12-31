@@ -13,15 +13,12 @@ import xyz.draumaz.sustenance.data.SeriesPoint
 import xyz.draumaz.sustenance.data.SettingsRepository
 import xyz.draumaz.sustenance.data.WeeklyStat
 import xyz.draumaz.sustenance.data.formatValue
-import xyz.draumaz.sustenance.util.AiAnalyzers
-import xyz.draumaz.sustenance.util.AiProviders
 import xyz.draumaz.sustenance.util.GeminiErrorKind
 import xyz.draumaz.sustenance.util.GeminiQuotaException
 import xyz.draumaz.sustenance.util.ProviderQuotaException
 import xyz.draumaz.sustenance.util.geminiErrorKind
 import xyz.draumaz.sustenance.util.runCatchingCancellable
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
 import java.util.Locale
 import java.time.LocalDate
@@ -157,21 +154,7 @@ class InsightsViewModel(
     private var refreshDate = LocalDate.now()
     private val result = MutableStateFlow<DaySummaryState?>(null)
 
-    /** Provider, key and model when AI features are on with a key set; null hides the summary. */
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private val aiConfig = settings.aiProvider.flatMapLatest { providerId ->
-        // The key and model flows belong to the selected provider, so they're re-collected
-        // whenever the user switches provider in Settings.
-        combine(settings.apiKeyEnabled, settings.apiKeyFor(providerId), settings.modelFor(providerId)) {
-            enabled, key, model ->
-            val supported = AiProviders.ALL.any { it.id == providerId }
-            if (supported && enabled && key.isNotBlank() && model.isNotBlank()) {
-                AiConfig(providerId, key.trim(), model.trim())
-            } else null
-        }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
-
-    private data class AiConfig(val providerId: String, val key: String, val model: String)
+    private val aiConfig = settings.aiConfig.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     // Refreshes can change button availability. Only generateSummary sends a report.
     val summary = combine(state, nutrition, aiConfig, result) { stats, day, config, current ->
@@ -215,7 +198,7 @@ class InsightsViewModel(
                     val report = checkNotNull(buildDayReport(facts, logs, deficit > 0f, yesterday, stats.netCarbs))
                     val language = manager.context.resources.configuration.locales[0].getDisplayLanguage(Locale.ENGLISH)
                     val now = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm", Locale.US))
-                    val analyzer = checkNotNull(AiAnalyzers.forProvider(config.providerId, config.key, config.model))
+                    val analyzer = checkNotNull(config.analyzer())
                     analyzer.summarizeDay(
                         if (yesterday) report else "Local time now: $now (the day may not be over).\n\n$report",
                         language,

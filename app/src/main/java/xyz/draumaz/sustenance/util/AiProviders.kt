@@ -1,11 +1,13 @@
 package xyz.draumaz.sustenance.util
 
+import java.net.URI
+import java.net.URISyntaxException
 import java.net.URL
 
 /**
  * The AI providers Sustenance can log food and summarise days through, ported from Harmonic-HN's
  * AiSummaryProviders. "gemini" is Sustenance's own native-SDK provider (the legacy generativeai
- * client, kept for Google Search grounding on typed-food lookups); the other three all talk
+ * client, kept for Google Search grounding on typed-food lookups); the other providers all talk
  * through the chat-completions clients in [AiAnalyzers], with Anthropic on its own messages API.
  *
  * Harmonic also lists Google's OpenAI-compatible AI Studio endpoint as a separate provider; it's
@@ -15,6 +17,7 @@ import java.net.URL
  */
 object AiProviders {
     const val PROVIDER_GEMINI: String = "gemini"
+    const val PROVIDER_SELF_HOSTED = "self_hosted"
     const val PROVIDER_OPENAI: String = "openai"
     const val PROVIDER_ANTHROPIC: String = "anthropic"
     const val PROVIDER_OPENROUTER: String = "openrouter"
@@ -38,8 +41,22 @@ object AiProviders {
         PROVIDER_OPENROUTER, "OpenRouter", "https://openrouter.ai/api/v1", null, null,
     )
 
+    val SELF_HOSTED = Provider(PROVIDER_SELF_HOSTED, "Self-hosted", null, null, null)
+
+    // Accept a full OpenAI base path, including reverse proxy prefixes and explicit ports.
+    fun validBaseUrl(input: String): Boolean {
+        val uri = try {
+            URI(input.trim())
+        } catch (_: URISyntaxException) {
+            return false
+        }
+        return (uri.scheme.equals("https", true) || uri.scheme.equals("http", true)) &&
+            !uri.host.isNullOrBlank() && uri.userInfo == null && uri.query == null && uri.fragment == null &&
+            !uri.rawAuthority.endsWith(":") && (uri.port == -1 || uri.port in 1..65535)
+    }
+
     /** Order shown in the Settings provider picker. */
-    val ALL: List<Provider> = listOf(GEMINI, OPENROUTER, OPENAI, ANTHROPIC)
+    val ALL: List<Provider> = listOf(GEMINI, OPENROUTER, OPENAI, ANTHROPIC, SELF_HOSTED)
 
     fun byId(id: String?): Provider? = ALL.firstOrNull { it.id == id } ?: GEMINI
 
@@ -135,7 +152,7 @@ object AiProviders {
     ) {
         /** True when requests go through an OpenAI-compatible chat/completions endpoint. */
         val usesOpenAiCompat: Boolean
-            get() = baseUrl != null && id != PROVIDER_ANTHROPIC && id != PROVIDER_GEMINI
+            get() = id == PROVIDER_SELF_HOSTED || id == PROVIDER_OPENAI || id == PROVIDER_OPENROUTER
 
         val host: String?
             get() = baseUrl?.let { runCatching { URL(it).host }.getOrNull() }
