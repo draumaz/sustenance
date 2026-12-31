@@ -32,6 +32,62 @@ class SelfHostedTest {
         assertNotNull(AiAnalyzers.forProvider(provider, "", model, "https://[::1]:11434/v1"))
     }
 
+    @Test fun `server model discovery refreshes each time and preserves exact usable IDs`() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val calls = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        server.createContext("/proxy/v1/models") { request ->
+            val auth = request.requestHeaders.getFirst("Authorization")
+            calls.add("${request.requestMethod} ${request.requestURI} $auth")
+            val json = if (auth == null) {
+                """{"data":[{"id":"qwen3-vl:4b"},{"id":null},{},{"id":42},{"id":"  "},
+                    {"id":"org/local:free","name":"Local"},{"id":"qwen3-vl:4b"}]}"""
+            } else """{"data":[{"id":"private/model:latest"}]}"""
+            val response = json.toByteArray()
+            request.sendResponseHeaders(200, response.size.toLong())
+            request.responseBody.use { it.write(response) }
+        }
+        server.start()
+        try {
+            val catalog = AiModelCatalog()
+            val url = "http://127.0.0.1:${server.address.port}/proxy/v1/"
+            val models = catalog.fetchServerModels(url, "")
+            assertEquals(listOf(model, "org/local:free"), models.map { it.requestId })
+            assertEquals("Local", models.last().displayName())
+            assertEquals("private/model:latest", catalog.fetchServerModels(url, " local ").single().requestId)
+            assertEquals(listOf("GET /proxy/v1/models null", "GET /proxy/v1/models Bearer local"), calls.toList())
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test fun `model discovery refuses redirects instead of forwarding credentials`() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val redirected = java.util.concurrent.atomic.AtomicBoolean()
+        server.createContext("/v1/models") { request ->
+            request.responseHeaders.set("Location", "/other")
+            request.sendResponseHeaders(302, -1)
+            request.close()
+        }
+        server.createContext("/other") { request ->
+            redirected.set(true)
+            request.sendResponseHeaders(403, -1)
+            request.close()
+        }
+        server.start()
+        try {
+            val url = "http://127.0.0.1:${server.address.port}/v1"
+            try {
+                AiModelCatalog().fetchServerModels(url, "private")
+                fail("Expected a redirect error")
+            } catch (error: AiModelCatalogException) {
+                assertEquals("HTTP 302", error.message)
+            }
+            assertFalse(redirected.get())
+        } finally {
+            server.stop(0)
+        }
+    }
+
     @Test fun `streaming skips reasoning and assembles the final answer across chunks`() = runBlocking {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/v1/chat/completions") { request ->

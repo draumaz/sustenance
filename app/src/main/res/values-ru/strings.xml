@@ -191,6 +191,9 @@
     <string name="self_hosted_key_hint">Для Ollama оставьте пустым</string>
     <string name="self_hosted_privacy">Фото и данные о еде отправляются на этот сервер. Используйте HTTPS или частную сеть. При смене сервера ключ удаляется.</string>
     <string name="self_hosted_failed">Не удалось проверить сервер и модель.</string>
+    <string name="self_hosted_models_hint">Модели с вашего сервера. Для фото выберите модель с поддержкой изображений.</string>
+    <string name="self_hosted_models_failed">Не удалось загрузить модели. Проверьте URL и ключ или введите ID модели вручную.</string>
+    <string name="self_hosted_models_refresh">Обновить список моделей</string>
     <string name="model_placeholder_self_hosted">qwen3-vl:4b</string>
     <string name="ai_key_privacy_note">Ваши фото и запросы отправляются выбранному провайдеру согласно его условиям.</string>
     <string name="ai_model">Модель</string>

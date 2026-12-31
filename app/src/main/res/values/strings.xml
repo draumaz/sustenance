@@ -191,6 +191,9 @@
     <string name="self_hosted_key_hint">Leave blank for Ollama</string>
     <string name="self_hosted_privacy">Photos and meal details go to this server. Use HTTPS or a private network. Changing servers clears the key.</string>
     <string name="self_hosted_failed">Could not verify the server and model.</string>
+    <string name="self_hosted_models_hint">Models from your server. Choose a vision model for photos.</string>
+    <string name="self_hosted_models_failed">Could not load models. Check the URL and key or enter a model ID manually.</string>
+    <string name="self_hosted_models_refresh">Refresh models</string>
     <string name="model_placeholder_self_hosted">qwen3-vl:4b</string>
     <string name="ai_key_privacy_note">Your photos and prompts are sent to the chosen provider under its terms.</string>
     <string name="ai_model">Model</string>

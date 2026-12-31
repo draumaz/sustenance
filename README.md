@@ -41,7 +41,7 @@ Tap **+ Log** on Today. Both scanning options open an editable Nutrition Facts r
 | OpenAI or Anthropic | The model ID used by that provider |
 | Self-hosted | The exact model ID on your server, including any tag, e.g. `qwen3-vl:4b` |
 
-For **Self-hosted**, enter the **API base URL** on each device, e.g. `http://server:11434/v1` for Ollama. Replace `server` with a hostname or IP reachable from the phone. Sustenance appends `/chat/completions`. Leave the key blank for an unauthenticated server. Changing the URL clears the saved key. Use HTTPS or a trusted private network and allow local network access if prompted.
+For **Self-hosted**, enter the **API base URL** on each device, e.g. `http://server:11434/v1` for Ollama. Replace `server` with a hostname or IP reachable from the phone. Sustenance fetches `/models` from that URL and sends AI requests to `/chat/completions`. Tap **Browse models** to pick or refresh the list. Choose a model that supports photos. If the server does not list models, enter the ID manually. Leave the key blank for an unauthenticated server. Changing the URL clears the saved key. Use HTTPS or a trusted private network and allow local network access if prompted.
 
 For OpenRouter, OpenAI, and Anthropic, **Browse models** lists image-capable models from OpenRouter’s catalog.
 

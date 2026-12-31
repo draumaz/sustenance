@@ -156,6 +156,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.annotation.StringRes
 import xyz.draumaz.sustenance.R
@@ -654,9 +655,13 @@ fun SettingsScreen(
             val verificationScope = key(aiProviderId, baseUrl, tempApiKey, tempModel) { rememberCoroutineScope() }
             var isApiKeyVerifying by remember(aiProviderId, baseUrl, tempApiKey, tempModel) { mutableStateOf(false) }
             var isModelVerifying by remember(aiProviderId, baseUrl, tempApiKey, tempModel) { mutableStateOf(false) }
-            var showModelPicker by remember { mutableStateOf(false) }
+            var showModelPicker by remember(aiProviderId) { mutableStateOf(false) }
             var providerMenuExpanded by remember { mutableStateOf(false) }
             val catalog = remember { AiModelCatalog() }
+            var serverReload by remember { mutableIntStateOf(0) }
+            val serverModels = if (apiKeyEnabled && selfHosted && !invalidUrl) {
+                rememberServerModels(catalog, AiProviders.normalizeUrl(baseUrl), tempApiKey.trim(), serverReload)
+            } else null
             val isGemini = aiProviderId == AiProviders.PROVIDER_GEMINI
 
             // Both verify buttons make the same test call with the current key + model;
@@ -886,12 +891,22 @@ fun SettingsScreen(
                         singleLine = true,
                         label = { Text(stringResource(if (isGemini) R.string.gemini_model else R.string.ai_model)) },
                         colors = verificationFieldColors(modelVerificationStatus),
+                        supportingText = serverModels?.let { state ->
+                            {
+                                Text(when (state) {
+                                    AiModelCatalogState.Loading -> stringResource(R.string.ai_picker_loading)
+                                    is AiModelCatalogState.Error -> state.message
+                                    is AiModelCatalogState.Loaded -> {
+                                        val count = state.models.size
+                                        pluralStringResource(R.plurals.ai_picker_count, count, count)
+                                    }
+                                })
+                            }
+                        },
                         trailingIcon = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (!isGemini && !selfHosted) {
-                                    // OpenRouter's catalog (filtered to vision models) is the
-                                    // browse source for the cloud providers.
-                                    IconButton(onClick = { showModelPicker = true }) {
+                                if (!isGemini) {
+                                    IconButton(enabled = !invalidUrl, onClick = { showModelPicker = true }) {
                                         Icon(
                                             imageVector = Icons.Rounded.Search,
                                             contentDescription = stringResource(R.string.ai_picker_open),
@@ -919,11 +934,13 @@ fun SettingsScreen(
 
             }
 
-            if (showModelPicker && !selfHosted) {
+            if (showModelPicker && (!selfHosted || serverModels != null)) {
                 AiModelPickerDialog(
                     provider = AiProviders.byId(aiProviderId) ?: AiProviders.GEMINI,
                     initialModel = tempModel,
                     catalog = catalog,
+                    serverModels = serverModels,
+                    onReloadServer = { serverReload++ },
                     onDismiss = { showModelPicker = false },
                     onSave = { selected ->
                         showModelPicker = false

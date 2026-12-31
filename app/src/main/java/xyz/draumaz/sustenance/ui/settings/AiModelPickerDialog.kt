@@ -27,6 +27,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -68,18 +70,40 @@ import xyz.draumaz.sustenance.util.AiProviders
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 
-/**
- * The model browser from Settings, ported from Harmonic-HN's AiModelSelectorDialog: type an ID
- * or pick from OpenRouter's catalog, with the price of the current input resolved live. Unlike
- * Harmonic (text summaries), Sustenance's catalog is filtered to models that accept images,
- * because food logging is photo-based.
- */
+/** Debounce edits and discard the old list immediately when the server or key changes. */
+@Composable
+internal fun rememberServerModels(
+    catalog: AiModelCatalog,
+    baseUrl: String,
+    apiKey: String,
+    reload: Int,
+): AiModelCatalogState {
+    val failure = stringResource(R.string.self_hosted_models_failed)
+    var state by remember(baseUrl, apiKey, reload) {
+        mutableStateOf<AiModelCatalogState>(AiModelCatalogState.Loading)
+    }
+    LaunchedEffect(baseUrl, apiKey, reload) {
+        delay(600)
+        state = try {
+            AiModelCatalogState.Loaded(catalog.fetchServerModels(baseUrl, apiKey))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            AiModelCatalogState.Error(failure)
+        }
+    }
+    return state
+}
+
+/** The cloud picker uses OpenRouter's vision catalog. Self-hosted IDs stay on the user's server. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AiModelPickerDialog(
+internal fun AiModelPickerDialog(
     provider: AiProviders.Provider,
     initialModel: String,
     catalog: AiModelCatalog,
+    serverModels: AiModelCatalogState?,
+    onReloadServer: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (String) -> Unit,
 ) {
@@ -87,7 +111,9 @@ fun AiModelPickerDialog(
     var modelError by rememberSaveable(provider.id) { mutableStateOf<String?>(null) }
     var filterName by rememberSaveable(provider.id) { mutableStateOf(AiModelFilter.Popular.name) }
     val filter = AiModelFilter.entries.firstOrNull { it.name == filterName } ?: AiModelFilter.Popular
-    var catalogState by remember { mutableStateOf<AiModelCatalogState>(AiModelCatalogState.Loading) }
+    val selfHosted = provider.id == AiProviders.PROVIDER_SELF_HOSTED
+    var cloudModels by remember { mutableStateOf<AiModelCatalogState>(AiModelCatalogState.Loading) }
+    val catalogState = if (selfHosted) checkNotNull(serverModels) else cloudModels
     var catalogReload by remember { mutableIntStateOf(0) }
     var priceState by remember { mutableStateOf<AiModelPriceState>(AiModelPriceState.Empty) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -107,13 +133,14 @@ fun AiModelPickerDialog(
     }
 
     LaunchedEffect(provider.id, filter, catalogReload) {
-        catalogState = AiModelCatalogState.Loading
+        if (selfHosted) return@LaunchedEffect
+        cloudModels = AiModelCatalogState.Loading
         val sort = if (filter == AiModelFilter.Price) {
             AiModelSort.PRICE_LOW_TO_HIGH
         } else {
             AiModelSort.POPULAR
         }
-        catalogState = try {
+        cloudModels = try {
             val models = catalog.fetchModels(provider, sort)
                 // Photo logging needs vision; a text-only model would fail every capture.
                 .filter(AiModel::acceptsImages)
@@ -130,6 +157,7 @@ fun AiModelPickerDialog(
     // Resolve the price of whatever is typed: straight from the loaded catalog when it's there,
     // otherwise a single-model lookup, debounced so typing an ID doesn't fire a request per key.
     LaunchedEffect(provider.id, modelInput, catalogState) {
+        if (selfHosted) return@LaunchedEffect
         val requestedModel = modelInput.trim()
         if (requestedModel.isEmpty()) {
             priceState = AiModelPriceState.Empty
@@ -173,7 +201,7 @@ fun AiModelPickerDialog(
                 fontSize = 24.sp,
             )
             Text(
-                text = stringResource(R.string.ai_picker_subtitle),
+                text = stringResource(if (selfHosted) R.string.self_hosted_models_hint else R.string.ai_picker_subtitle),
                 modifier = Modifier.padding(start = 24.dp, top = 2.dp, end = 24.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp,
@@ -199,18 +227,28 @@ fun AiModelPickerDialog(
                 ),
                 keyboardActions = KeyboardActions(onDone = { saveAndDismiss() }),
             )
-            AiModelPricePanel(priceState)
+            if (!selfHosted) AiModelPricePanel(priceState)
 
             val count = (catalogState as? AiModelCatalogState.Loaded)?.models?.size
-            Text(
-                text = count?.let { pluralStringResource(R.plurals.ai_picker_count, it, it) }
-                    ?: stringResource(R.string.ai_picker_suggestions),
-                modifier = Modifier.padding(start = 24.dp, top = 4.dp, end = 24.dp),
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
-            )
-            FlowRow(
+            Row(
+                Modifier.fillMaxWidth().padding(start = 24.dp, top = 4.dp, end = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = count?.let { pluralStringResource(R.plurals.ai_picker_count, it, it) }
+                        ?: stringResource(R.string.ai_picker_suggestions),
+                    modifier = Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                )
+                if (selfHosted && catalogState is AiModelCatalogState.Loaded) {
+                    IconButton(onClick = onReloadServer) {
+                        Icon(Icons.Rounded.Refresh, stringResource(R.string.self_hosted_models_refresh))
+                    }
+                }
+            }
+            if (!selfHosted) FlowRow(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -255,7 +293,7 @@ fun AiModelPickerDialog(
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(state.message)
-                            OutlinedButton(onClick = { catalogReload++ }) {
+                            OutlinedButton(onClick = { if (selfHosted) onReloadServer() else catalogReload++ }) {
                                 Text(stringResource(R.string.ai_picker_retry))
                             }
                         }
@@ -272,9 +310,10 @@ fun AiModelPickerDialog(
                         items(state.models, key = { it.openRouterId }, contentType = { "model" }) { model ->
                             AiModelRow(
                                 model = model,
+                                selfHosted = selfHosted,
                                 selected = model.requestId == modelInput.trim(),
                                 onClick = {
-                                    priceState = AiModelPriceState.Resolved(model)
+                                    if (!selfHosted) priceState = AiModelPriceState.Resolved(model)
                                     modelInput = model.requestId
                                     modelError = null
                                 },
@@ -306,7 +345,7 @@ fun AiModelPickerDialog(
 
 private enum class AiModelFilter { Popular, Free, Price }
 
-private sealed interface AiModelCatalogState {
+internal sealed interface AiModelCatalogState {
     data object Loading : AiModelCatalogState
     data class Loaded(val models: List<AiModel>) : AiModelCatalogState
     data class Error(val message: String) : AiModelCatalogState
@@ -381,6 +420,7 @@ private fun AiModelPricePanel(state: AiModelPriceState) {
 @Composable
 private fun AiModelRow(
     model: AiModel,
+    selfHosted: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
@@ -394,7 +434,7 @@ private fun AiModelRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 4.dp)
-            .heightIn(min = 76.dp)
+            .heightIn(min = if (selfHosted) 56.dp else 76.dp)
             .then(
                 if (selected) {
                     Modifier.border(BorderStroke(2.dp, MaterialTheme.colorScheme.primary), rowShape)
@@ -421,7 +461,7 @@ private fun AiModelRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
+                if (!selfHosted || model.name != model.requestId) Text(
                     text = model.requestId,
                     modifier = Modifier.padding(top = 2.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -430,7 +470,7 @@ private fun AiModelRow(
                     maxLines = 1,
                     overflow = TextOverflow.MiddleEllipsis,
                 )
-                FlowRow(
+                if (!selfHosted) FlowRow(
                     modifier = Modifier.padding(top = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),

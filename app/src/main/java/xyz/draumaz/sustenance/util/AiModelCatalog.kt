@@ -85,6 +85,28 @@ class AiModelCatalog(private val requestDispatcher: kotlinx.coroutines.Coroutine
     private val cache = mutableMapOf<Pair<String?, AiModelSort>, List<AiModel>>()
     private val cacheMutex = Mutex()
 
+    // Keep this list out of the shared provider cache. Each server and credential can
+    // expose different models, and a local runner can add or remove them at any time.
+    suspend fun fetchServerModels(baseUrl: String, apiKey: String): List<AiModel> =
+        withContext(requestDispatcher) {
+            require(AiProviders.validBaseUrl(baseUrl))
+            val body = httpGet("${AiProviders.normalizeUrl(baseUrl)}/models", apiKey.trim()) { code ->
+                "HTTP $code"
+            }
+            val data = JSONObject(body).getJSONArray("data")
+            // OpenAI's model list need only provide an ID. Preserve tags, namespaces
+            // and the server's ordering even when capability metadata is absent.
+            val models = linkedMapOf<String, AiModel>()
+            for (index in 0 until data.length()) {
+                val item = data.optJSONObject(index) ?: continue
+                val id = (item.opt("id") as? String)?.trim()?.takeIf { it.isNotBlank() } ?: continue
+                val name = (item.opt("name") as? String)?.takeIf { it.isNotBlank() } ?: id
+                models[id] = AiModel(id, id, name, item.optLong("created"), Double.NaN, Double.NaN,
+                    item.optLong("context_length"))
+            }
+            models.values.toList()
+        }
+
     suspend fun fetchModels(provider: AiProviders.Provider?, sort: AiModelSort): List<AiModel> =
         withContext(requestDispatcher) {
             val cacheKey = provider?.id to sort
@@ -192,10 +214,14 @@ class AiModelCatalog(private val requestDispatcher: kotlinx.coroutines.Coroutine
         )
     }
 
-    private fun httpGet(url: String, httpError: (Int) -> String): String {
+    private fun httpGet(url: String, serverKey: String? = null, httpError: (Int) -> String): String {
         val connection = URL(url).openConnection() as HttpURLConnection
         return try {
             connection.requestMethod = "GET"
+            if (serverKey != null) {
+                connection.instanceFollowRedirects = false
+                if (serverKey.isNotEmpty()) connection.setRequestProperty("Authorization", "Bearer $serverKey")
+            }
             connection.connectTimeout = 15_000
             connection.readTimeout = 30_000
             val code = connection.responseCode
@@ -204,7 +230,7 @@ class AiModelCatalog(private val requestDispatcher: kotlinx.coroutines.Coroutine
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (e is AiModelCatalogException) throw e
+            if (serverKey != null || e is AiModelCatalogException) throw e
             throw AiModelCatalogException(
                 e.message?.trim()?.takeIf { it.isNotEmpty() }?.let { "Could not reach OpenRouter: $it" }
                     ?: "Could not reach OpenRouter",
