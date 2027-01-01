@@ -113,6 +113,8 @@ import xyz.draumaz.sustenance.data.HealthConnectManager
 import xyz.draumaz.sustenance.data.Metric
 import xyz.draumaz.sustenance.data.SettingsRepository
 import xyz.draumaz.sustenance.data.WeightUnit
+import xyz.draumaz.sustenance.data.CalorieFast
+import xyz.draumaz.sustenance.data.MealEnergy
 import xyz.draumaz.sustenance.data.isStrictFastingWindowActive
 import xyz.draumaz.sustenance.data.parseTimeOfDay
 import xyz.draumaz.sustenance.ui.components.BINGE_CHECK_WINDOW
@@ -147,6 +149,13 @@ import xyz.draumaz.sustenance.util.GeminiQuotaException
 import xyz.draumaz.sustenance.util.ProviderQuotaException
 import xyz.draumaz.sustenance.util.geminiErrorKind
 import xyz.draumaz.sustenance.widget.WidgetUpdateWorker
+
+internal fun formatFastEnd(context: android.content.Context, end: Instant): String =
+    android.text.format.DateUtils.formatDateTime(
+        context, end.toEpochMilli(),
+        android.text.format.DateUtils.FORMAT_SHOW_TIME or android.text.format.DateUtils.FORMAT_SHOW_DATE or
+            android.text.format.DateUtils.FORMAT_ABBREV_MONTH,
+    )
 
 private const val HEALTH_CONNECT_PACKAGE = "com.google.android.apps.healthdata"
 
@@ -426,7 +435,7 @@ private fun MainNav(
     val weightUnit by settingsRepo.weightUnit.collectAsStateWithLifecycle(initialValue = WeightUnit.defaultForRegion())
 
     // Strict fasting: while the clock sits inside the configured window, every logging path
-    // below is blocked (see blockedByStrictFasting) and the Log button hides as if photo
+    // below is blocked (see blockedByFasting) and the Log button hides as if photo
     // logging were off. Re-checked on a tick so the button appears and disappears on its own
     // as the window opens and closes, even while the app sits on Today.
     val strictFastingEnabled by settingsRepo.strictFastingEnabled.collectAsStateWithLifecycle(initialValue = false)
@@ -444,21 +453,29 @@ private fun MainNav(
         parseTimeOfDay(strictFastingStart), parseTimeOfDay(strictFastingStop), strictNow
     )
 
-    // Composition-aware resources for the toast below; reading LocalResources.current inside
-    // the callback would throw, so it's captured here while composition is active.
+    val calorieFasting = (appContext as xyz.draumaz.sustenance.SustenanceApp).calorieFasting
+    val fastSnapshot by calorieFasting.snapshot.collectAsStateWithLifecycle(initialValue = null)
+    val calorieFast = fastSnapshot?.status
+    val activeFast = calorieFast as? CalorieFast.Active
+    val canStartLog = !strictFastingActive && calorieFast != null && activeFast == null
     val resources = LocalResources.current
 
-    /**
-     * Strict-fasting gate shared by every logging entry point. Returns true when the attempt
-     * was blocked (and told the user why), so callers can bail out.
-     */
-    fun blockedByStrictFasting(): Boolean {
-        if (!strictFastingActive) return false
-        Toast.makeText(
-            currentContext,
-            resources.getString(R.string.strict_fasting_active, parseTimeOfDay(strictFastingStop)),
-            Toast.LENGTH_SHORT
-        ).show()
+    fun blockedByFasting(status: CalorieFast? = calorieFast): Boolean {
+        val message = when {
+            strictFastingActive -> resources.getString(R.string.strict_fasting_active, parseTimeOfDay(strictFastingStop))
+            status is CalorieFast.Active -> resources.getString(
+                R.string.calorie_fast_active, formatFastEnd(currentContext, status.until),
+            )
+            status is CalorieFast.OverLimit -> resources.getString(
+                R.string.calorie_fast_over_limit,
+                java.text.NumberFormat.getNumberInstance(resources.configuration.locales[0]).apply {
+                    roundingMode = java.math.RoundingMode.DOWN
+                }.format(status.remainingKcal),
+            )
+            status == CalorieFast.Unavailable -> resources.getString(R.string.calorie_fast_unavailable)
+            else -> return status == null
+        }
+        Toast.makeText(currentContext, message, Toast.LENGTH_LONG).show()
         return true
     }
 
@@ -476,7 +493,7 @@ private fun MainNav(
      * the review screen; it just shows the same short toast strict fasting uses.
      */
     fun tryOpenLogReview(nutrients: FoodNutrients) {
-        if (blockedByStrictFasting()) return
+        if (blockedByFasting()) return
         if (bingeCheckMode != BingeCheckMode.STRICT) {
             pendingNutrients = nutrients
             return
@@ -544,12 +561,20 @@ private fun MainNav(
 
     suspend fun logFood(nutrients: FoodNutrients, servingCount: Double, timestamp: Instant) {
         // The window can open while the review dialog is up; the write is the last gate.
-        if (blockedByStrictFasting()) {
+        if (blockedByFasting()) {
             pendingNutrients = null
             return
         }
         try {
-            manager.writeNutrition(nutrients, servingCount, timestamp)
+            // Never rely on a stale dashboard total or a review opened before a sync.
+            val meal = MealEnergy(timestamp, (nutrients.calories * servingCount).coerceAtLeast(0.0))
+            val result = calorieFasting.logIfAllowed(meal) {
+                manager.writeNutrition(nutrients, servingCount, timestamp)
+            }
+            if (result != CalorieFast.Open) {
+                blockedByFasting(result)
+                return
+            }
             pendingNutrients = null
             // A re-log from History is done once it's written: show it landing on Today rather
             // than leaving the user in the list. Only on success, so a failed write can be retried.
@@ -567,7 +592,7 @@ private fun MainNav(
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { isGranted ->
-        if (isGranted) {
+        if (isGranted && !blockedByFasting()) {
             isCameraActive = true
             // Only the mode it opens in: the single-shot button still takes a lone photo.
             if (alwaysBatch) isBatchMode = true
@@ -578,7 +603,7 @@ private fun MainNav(
     val aiProviderId = aiConfig?.provider
     val aiModel = aiConfig?.model.orEmpty()
     // A barcode describes one product. Never silently replace a photo batch or typed meal.
-    val liveScan = !strictFastingActive && isCameraActive && !isHistoryActive &&
+    val liveScan = canStartLog && isCameraActive && !isHistoryActive &&
         !isAnalyzing && !isCapturing && capturedBitmaps.isEmpty() && pendingNutrients == null
     val product = suggestion.takeIf { liveScan }
     val foodDetails = edits.display(product)
@@ -604,13 +629,19 @@ private fun MainNav(
         val localPhotos = photos.filter { it !in capturedBitmaps }
         isAnalyzing = true
         try {
+            if (blockedByFasting()) {
+                isAnalyzing = false
+                isCapturing = false
+                analysisJob = null
+                return
+            }
             val result = coordinator.analyze(photos, edits.display(selected), selected)
             isAnalyzing = false
             isCapturing = false
             analysisJob = null
             result
                 .onSuccess { nutrients ->
-                    if (blockedByStrictFasting()) return@onSuccess
+                    if (blockedByFasting()) return@onSuccess
                     // Check before resetCamera cancels this job, which would stop countLogsOf.
                     val blocked = bingeCheckMode == BingeCheckMode.STRICT &&
                         manager.countLogsOf(nutrients.foodItem, Instant.now(), BINGE_CHECK_WINDOW) > 0
@@ -690,9 +721,11 @@ private fun MainNav(
         }
     }
 
-    LaunchedEffect(sharedImageUris) {
+    // A cold-start shortcut or share must wait for the first Health Connect check.
+    LaunchedEffect(sharedImageUris, calorieFast != null) {
+        if (calorieFast == null) return@LaunchedEffect
         sharedImageUris?.let { uris ->
-            if (blockedByStrictFasting()) {
+            if (blockedByFasting()) {
                 onSharedImagesConsumed()
                 return@let
             }
@@ -734,9 +767,10 @@ private fun MainNav(
         }
     }
 
-    LaunchedEffect(launchLog) {
+    LaunchedEffect(launchLog, calorieFast != null) {
+        if (calorieFast == null) return@LaunchedEffect
         if (launchLog) {
-            if (!blockedByStrictFasting()) cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            if (!blockedByFasting()) cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
             onLogConsumed()
         }
     }
@@ -791,7 +825,7 @@ private fun MainNav(
                         predictiveBackState = pbState,
                         dateOffset = dashboardDateOffset,
                         netCarbs = ketoMode,
-                        canLog = !strictFastingActive && !isAnalyzing,
+                        canLog = canStartLog && !isAnalyzing,
                         hasSuggestion = product != null,
                         labelPreview = labelPreview,
                         onDismissLabel = { suggestion = null },
@@ -802,7 +836,7 @@ private fun MainNav(
                         capturedBitmaps = capturedBitmaps,
                         foodDetails = foodDetails,
                         onFoodDetailsChange = { edits = edits.edit(foodDetails, it) },
-                        onSelectGallery = { galleryLauncher.launch("image/*") },
+                        onSelectGallery = { if (!blockedByFasting()) galleryLauncher.launch("image/*") },
                         onToggleTorch = { isTorchOn = !isTorchOn },
                         onCapture = {
                             isTorchOn = false
@@ -829,7 +863,7 @@ private fun MainNav(
                             analysisJob = scope.launch { analyzePhotos(capturedBitmaps, product) }
                         },
                         onLogClick = {
-                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                            if (!blockedByFasting()) cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                         },
                         isHistorySelected = isHistoryActive,
                         historyQuery = historyQuery,
@@ -937,6 +971,7 @@ private fun MainNav(
                           roomy = split != null,
                           onOpenMetric = { metric, _ -> openMetric(metric) },
                           onTimerClick = ::showFastingSettings,
+                          activeFast = activeFast,
                           onManagePermissions = onManagePermissions,
                           onDateChanged = {
                               dashboardDateOffset = it
@@ -989,6 +1024,7 @@ private fun MainNav(
                     }),
                 ) { entry ->
                     SettingsScreen(
+                        fastingLimit = fastSnapshot?.automaticLimit,
                         settingsRepo = settingsRepo,
                         bottomInset = inner.calculateBottomPadding(),
                         onManagePermissions = onManagePermissions,
@@ -1189,7 +1225,7 @@ private fun MainNav(
                                     // Batch mode's toolbar slot went to History; the gallery
                                     // moved into the viewfinder, beside the flashlight.
                                     showGallery = showGallery,
-                                    onSelectGallery = { galleryLauncher.launch("image/*") },
+                                    onSelectGallery = { if (!blockedByFasting()) galleryLauncher.launch("image/*") },
                                     onCaptureFailed = { isCapturing = false },
                                     onImageCaptured = { imageProxy ->
                                         if (!isCameraActive || !isCapturing) {

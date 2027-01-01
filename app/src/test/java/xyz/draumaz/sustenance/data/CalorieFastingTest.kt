@@ -1,0 +1,203 @@
+package xyz.draumaz.sustenance.data
+
+import java.time.Instant
+import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CalorieFastingTest {
+    private val trigger = Instant.parse("2026-03-08T02:00:00Z") // Saturday 18:00 in Los Angeles
+    private val zone = ZoneId.of("America/Los_Angeles")
+    private var now = trigger
+    private val rules = MutableStateFlow(CalorieFastRule(1800, 16f))
+    private val changes = MutableSharedFlow<Unit>()
+    private val meals = mutableListOf<MealEnergy>()
+
+    private fun gate() = CalorieFasting(rules, changes, { start, end ->
+        meals.filter { it.time >= start && it.time < end }
+    }, { now }, { zone })
+
+    private val today = trigger.atZone(zone).toLocalDate()
+    private val burns = mutableMapOf(today to 2000.0)
+    private fun dynamicGate() = CalorieFasting(
+        rules, changes, { _, _ -> meals }, { now }, { zone },
+        readBurn = { _, _ -> burns },
+    )
+
+    @Test fun `live burn and signed goals change the limit until manually overridden`() = runBlocking {
+        rules.value = CalorieFastRule(0, 16f, enabled = true, balanceGoal = 300f)
+        withTimeout(5000) {
+            val states = dynamicGate().snapshot.produceIn(this)
+            assertEquals(1700, states.receive().automaticLimit)
+            burns[today] = 2150.0
+            changes.emit(Unit)
+            assertEquals(1850, states.receive().automaticLimit)
+            rules.value = rules.value.copy(balanceGoal = -200f)
+            assertEquals(2350, states.receive().automaticLimit)
+            rules.value = rules.value.copy(kcal = 1750)
+            assertEquals(CalorieFastSnapshot(CalorieFast.Open), states.receive())
+            meals += MealEnergy(now, 1750.0)
+            changes.emit(Unit)
+            assertTrue(states.receive().status is CalorieFast.Active)
+            rules.value = rules.value.copy(enabled = false)
+            assertEquals(CalorieFastSnapshot(CalorieFast.Open), states.receive())
+            states.cancel()
+        }
+    }
+
+    @Test fun `save rechecks burn and further activity can reopen logging`() = runBlocking {
+        rules.value = CalorieFastRule(0, 16f, enabled = true, balanceGoal = 300f)
+        meals += MealEnergy(now, 1660.0)
+        val gate = dynamicGate()
+        val meal = MealEnergy(now, 100.0)
+        assertEquals(CalorieFast.OverLimit(40.0), gate.logIfAllowed(meal) { error("saved") })
+        burns[today] = 2060.0
+        assertEquals(CalorieFast.Open, gate.logIfAllowed(meal) { meals += meal })
+        assertTrue(gate.status.first() is CalorieFast.Active)
+        burns[today] = 2100.0
+        assertEquals(CalorieFast.Open, gate.status.first())
+    }
+
+    @Test fun `midnight uses the prior days own burn for an ongoing fast`() = runBlocking {
+        rules.value = CalorieFastRule(0, 16f, enabled = true, balanceGoal = 300f)
+        now = trigger.plusSeconds(8 * 3600)
+        burns[today.plusDays(1)] = 400.0
+        meals += MealEnergy(trigger, 1650.0)
+        assertEquals(CalorieFast.Open, dynamicGate().status.first())
+        meals += MealEnergy(trigger, 50.0)
+        assertTrue(dynamicGate().status.first() is CalorieFast.Active)
+    }
+
+    @Test fun `zero available calories differs from missing burn or no goal`() = runBlocking {
+        rules.value = CalorieFastRule(0, 16f, enabled = true, balanceGoal = 300f)
+        val gate = dynamicGate()
+        burns[today] = 100.0
+        assertEquals(0, gate.snapshot.first().automaticLimit)
+        assertEquals(CalorieFast.OverLimit(0.0),
+            gate.logIfAllowed(MealEnergy(now, 1.0)) { error("saved") })
+        burns.clear()
+        assertEquals(CalorieFast.Unavailable, gate.status.first())
+        rules.value = rules.value.copy(balanceGoal = 0f)
+        assertEquals(CalorieFast.Open, gate.status.first())
+        rules.value = rules.value.copy(kcal = 1500, balanceGoal = 300f)
+        assertEquals(CalorieFast.OverLimit(1500.0),
+            gate.logIfAllowed(MealEnergy(now, 1501.0)) { error("saved") })
+    }
+
+    @Test fun `fractional goal matches the general fasting clock`() {
+        assertEquals(4680L, CalorieFastRule(1800, 1.3f).duration.seconds)
+    }
+
+    @Test fun `overshoot leaves the fast open and a corrected portion can save`() = runBlocking {
+        meals += MealEnergy(now.minusSeconds(60), 1760.0)
+        val gate = gate()
+        assertEquals(CalorieFast.OverLimit(40.0),
+            gate.logIfAllowed(MealEnergy(now, 100.0)) { error("overshoot saved") })
+        assertEquals(CalorieFast.Open, gate.status.first())
+        val corrected = MealEnergy(now, 40.0)
+        assertEquals(CalorieFast.Open, gate.logIfAllowed(corrected) { meals += corrected })
+        assertEquals(CalorieFast.Active(now, now.plusSeconds(16 * 3600)), gate.status.first())
+    }
+
+    @Test fun `later meals count toward the limit without starting an early fast`() = runBlocking {
+        meals += MealEnergy(now.plusSeconds(60), 1799.75)
+        val gate = gate()
+        assertEquals(CalorieFast.OverLimit(0.25),
+            gate.logIfAllowed(MealEnergy(now, 0.5)) { error("overshoot saved") })
+        assertEquals(CalorieFast.Open, gate.status.first())
+    }
+
+    @Test fun `threshold meal saves and blocks subsequent writes through midnight and DST`() = runBlocking {
+        meals += MealEnergy(trigger.minusSeconds(9 * 3600), 1200.0)
+        val gate = gate()
+        assertEquals(CalorieFast.Open, gate.status.first())
+        assertEquals(CalorieFast.Open, gate.logIfAllowed(MealEnergy(trigger, 600.0)) { meals += MealEnergy(trigger, 600.0) })
+        val until = Instant.parse("2026-03-08T18:00:00Z")
+        val fast = CalorieFast.Active(trigger, until)
+        assertEquals(fast, gate.logIfAllowed(MealEnergy(now, 100.0)) { error("second meal saved") })
+        now = until.minusMillis(1)
+        assertEquals(fast, gate().status.first())
+        now = until
+        var logged = false
+        assertEquals(CalorieFast.Open, gate().logIfAllowed(MealEnergy(now, 100.0)) { logged = true })
+        assertTrue(logged)
+    }
+
+    @Test fun `local days are separate and future or missing meals cannot start a fast`() = runBlocking {
+        meals += MealEnergy(Instant.parse("2026-03-07T07:59:59Z"), 1700.0)
+        meals += MealEnergy(trigger, 1799.75)
+        meals += MealEnergy(trigger, Double.NaN)
+        meals += MealEnergy(trigger.plusSeconds(5), 100.0)
+        assertEquals(CalorieFast.Open, gate().status.first())
+        now = now.plusSeconds(5)
+        assertEquals(CalorieFast.Active(now, now.plusSeconds(16 * 3600)), gate().status.first())
+    }
+
+    @Test fun `first crossing wins regardless of input order and expires once per day`() = runBlocking {
+        rules.value = CalorieFastRule(1800, 1.5f)
+        meals += MealEnergy(trigger.plusSeconds(1200), 800.0)
+        meals += MealEnergy(trigger, 800.0)
+        meals += MealEnergy(trigger.minusSeconds(7200), 1000.0)
+        now = trigger.plusSeconds(1200)
+        assertEquals(CalorieFast.Active(trigger, trigger.plusSeconds(5400)), gate().status.first())
+        now = trigger.plusSeconds(5400)
+        assertEquals(CalorieFast.Open, gate().status.first())
+        meals += MealEnergy(now, 2000.0)
+        assertEquals(CalorieFast.Open, gate().status.first())
+    }
+
+    @Test fun `sync deletion and a goal change refresh the live lock`() = runBlocking {
+        withTimeout(5000) {
+            val states = gate().status.produceIn(this)
+            assertEquals(CalorieFast.Open, states.receive())
+            meals += MealEnergy(trigger, 1801.0)
+            changes.emit(Unit)
+            assertEquals(CalorieFast.Active(trigger, trigger.plusSeconds(16 * 3600)), states.receive())
+            rules.value = CalorieFastRule(1800, 12f)
+            assertEquals(CalorieFast.Active(trigger, trigger.plusSeconds(12 * 3600)), states.receive())
+            meals.clear()
+            changes.emit(Unit)
+            assertEquals(CalorieFast.Open, states.receive())
+            states.cancel()
+        }
+    }
+
+    @Test fun `concurrent saves serialize the read and write`() = runBlocking {
+        val gate = gate()
+        val attempts = List(2) {
+            async { gate.logIfAllowed(MealEnergy(trigger, 1000.0)) { yield(); meals += MealEnergy(trigger, 1000.0) } }
+        }
+        assertEquals(1, attempts.map { it.await() }.count { it == CalorieFast.Open })
+        assertEquals(1, meals.size)
+    }
+
+    @Test fun `disabled mode needs no nutrition read and missing access does not bypass a lock`() = runBlocking {
+        val gate = CalorieFasting(rules, changes, { _, _ -> throw SecurityException() })
+        var written = false
+        assertEquals(CalorieFast.Unavailable, gate.logIfAllowed(MealEnergy(now, 100.0)) { written = true })
+        assertFalse(written)
+        rules.value = CalorieFastRule(0, 16f)
+        assertEquals(CalorieFast.Open, gate.logIfAllowed(MealEnergy(now, 100.0)) { written = true })
+        assertTrue(written)
+        rules.value = CalorieFastRule(100, 0f)
+        assertEquals(CalorieFast.Open, gate.status.first())
+    }
+
+    @Test(expected = CancellationException::class)
+    fun `cancelled reads propagate`() {
+        runBlocking {
+            CalorieFasting(rules, changes, { _, _ -> throw CancellationException() }).logIfAllowed(MealEnergy(now, 100.0)) { error("saved") }
+        }
+    }
+}

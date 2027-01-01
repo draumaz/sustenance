@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.text.format.DateFormat
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.aggregate.AggregateMetric
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.NutritionRecord
 import androidx.health.connect.client.records.Record
@@ -1001,25 +1002,36 @@ class HealthConnectManager(internal val context: Context) {
         }.let { pts -> if (pts.all { it.value == 0f }) emptyList() else pts }
     }
 
-    private suspend fun dailyTotalSeries(metric: Metric, days: Int, dateOffset: Int = 0): List<SeriesPoint> {
-        val agg = aggregateMetricFor(metric) ?: return emptyList()
-        val baseDate = LocalDate.now().minusDays(dateOffset.toLong())
-        val start = baseDate.minusDays((days - 1).toLong()).atStartOfDay()
-        val end = if (dateOffset == 0) LocalDateTime.now() else baseDate.atTime(LocalTime.MAX)
-        val buckets = client.aggregateGroupByPeriod(
+    // Use the dashboard’s actual burn buckets, including synced records. Keep missing
+    // days distinct from a measured zero and never project the rest of today.
+    suspend fun readFastingBurn(firstDay: LocalDate, until: LocalDateTime): Map<LocalDate, Double> =
+        dailyAggregates(TotalCaloriesBurnedRecord.ENERGY_TOTAL, firstDay.atStartOfDay(), until)
+            .associate { it.startTime.toLocalDate() to
+                (it.result[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories ?: 0.0) }
+
+    private suspend fun dailyAggregates(agg: AggregateMetric<*>, start: LocalDateTime, end: LocalDateTime) =
+        client.aggregateGroupByPeriod(
             AggregateGroupByPeriodRequest(
                 metrics = setOf(agg),
                 timeRangeFilter = TimeRangeFilter.between(start, end),
                 timeRangeSlicer = Period.ofDays(1),
             )
         )
-        val byDate = buckets.associateBy({ it.startTime.toLocalDate() }, { extract(it.result, metric) })
+
+    private suspend fun dailyTotalSeries(metric: Metric, days: Int, dateOffset: Int = 0): List<SeriesPoint> {
+        val agg = aggregateMetricFor(metric) ?: return emptyList()
+        val baseDate = LocalDate.now().minusDays(dateOffset.toLong())
+        val start = baseDate.minusDays((days - 1).toLong()).atStartOfDay()
+        val end = if (dateOffset == 0) LocalDateTime.now() else baseDate.atTime(LocalTime.MAX)
+        val byDate = dailyAggregates(agg, start, end).associateBy(
+            { it.startTime.toLocalDate() }, { extract(it.result, metric) }
+        )
         return (0 until days).map { i ->
             val date = baseDate.minusDays((days - 1 - i).toLong())
             val instant = date.atStartOfDay(zone).toInstant()
             SeriesPoint(instant, byDate[date] ?: 0f, dowFmt.format(date))
         }.let { pts ->
-            if (pts.all { it.value == 0f } && buckets.isEmpty()) emptyList() else pts
+            if (pts.all { it.value == 0f } && byDate.isEmpty()) emptyList() else pts
         }
     }
 
@@ -1041,6 +1053,12 @@ class HealthConnectManager(internal val context: Context) {
     }
 
     // ---- Low-level reads -----------------------------------------------------------------------
+
+    suspend fun readMealEnergy(start: Instant, end: Instant): List<MealEnergy> =
+        read(NutritionRecord::class, start, end).mapNotNull { record ->
+            val meal = record as NutritionRecord
+            meal.energy?.let { MealEnergy(meal.startTime, it.inKilocalories) }
+        }
 
     /** Every food log on [date] (a whole local day). */
     suspend fun readNutritionOn(date: LocalDate): List<NutritionRecord> {

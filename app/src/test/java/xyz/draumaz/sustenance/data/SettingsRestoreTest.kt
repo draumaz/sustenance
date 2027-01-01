@@ -4,6 +4,7 @@ import android.app.Application
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -15,6 +16,40 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [35])
 class SettingsRestoreTest {
+    @Test
+    fun `fasting switch preserves manual limit and restores old and automatic settings`() = runBlocking {
+        val settings = SettingsRepository(RuntimeEnvironment.getApplication())
+        settings.applySyncedSettings(JSONObject().put("calorie_fast_kcal", 0).put("fasting_goal_hours", 16), 1L, initialPull = true)
+        assertFalse(settings.calorieFastRule.first().enabled)
+        settings.applySyncedSettings(JSONObject().put("calorie_fast_kcal", 1800), 1L, initialPull = true)
+        assertTrue(settings.calorieFastRule.first().enabled)
+        settings.setCalorieFastEnabled(false)
+        val disabled = settings.syncableSettingsSnapshot().first
+        settings.setCalorieFastEnabled(true)
+        settings.setCalorieFastKcal(0)
+        val auto = settings.syncableSettingsSnapshot().first
+        settings.applySyncedSettings(disabled, 2L, initialPull = true)
+        assertEquals(CalorieFastRule(1800, 16f, enabled = false), settings.calorieFastRule.first())
+        settings.applySyncedSettings(auto, 3L, initialPull = true)
+        assertEquals(CalorieFastRule(0, 16f, enabled = true), settings.calorieFastRule.first())
+    }
+
+    @Test
+    fun `calorie fast is opt in and syncs the rule without a device timer`() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val settings = SettingsRepository(app)
+        assertEquals(0, settings.calorieFastRule.first().kcal)
+        settings.setCalorieFastKcal(1850)
+        settings.setFastingGoalHours(14.5f)
+        val saved = settings.syncableSettingsSnapshot().first
+        settings.setCalorieFastKcal(0)
+        settings.setFastingGoalHours(12f)
+        settings.applySyncedSettings(saved, 10L, initialPull = true)
+        assertEquals(CalorieFastRule(1850, 14.5f), SettingsRepository(app).calorieFastRule.first())
+        settings.applySyncedSettings(JSONObject().put("dynamic_color", true), 11L)
+        assertEquals(1850, settings.calorieFastRule.first().kcal)
+    }
+
     @Test
     fun `initial settings restore completes both pending and deferred goal setup`() = runBlocking {
         val app = RuntimeEnvironment.getApplication()

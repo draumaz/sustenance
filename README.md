@@ -17,6 +17,17 @@ Optional AI food logging and daily summaries work with **Google AI Studio (Gemin
 - **Settings → Goals → Daily goals** lets you set nutrient targets and a weight goal. A calorie balance goal adjusts your food target as your projected calorie burn changes.
 - **Settings → Fasting** lets you set a fasting goal, choose how many calories break a fast, and turn on goal notifications. **Strict fasting** blocks photo logging and repeat logs from History during a daily window you choose.
 
+### Intermittent fasting
+
+Turn on **Intermittent fasting** in **Settings → Fasting** and set your fasting goal in hours. Switching it off keeps your saved limit.
+
+- Leave **Calorie limit** blank to use your calorie balance goal. The limit uses calories burned so far today, subtracting a deficit or adding a surplus. With 1,800 kcal burned and a 300 kcal deficit goal, the limit is 1,500 kcal. Burning another 100 kcal raises it to 1,600 kcal and can reopen logging. The app checks again before saving.
+- Enter a number for a fixed limit. Clear it to return to automatic updates. Without a balance goal or a fixed limit, logging stays open. If Health Connect can’t supply burn data for an automatic limit, enter a fixed limit or switch fasting off to log.
+
+If a portion would take you over the threshold, Sustenance shows how many calories remain and keeps the review open so you can adjust it. Reaching the threshold exactly saves the meal and starts the fast. While the threshold remains met, Sustenance pauses new food logs until the fasting goal has elapsed from that meal’s recorded time. For example, reaching the threshold at 6 PM with a 16-hour goal pauses logging until 10 AM the next day. Today shows the end time. The daily total resets at midnight, and an active fast continues until it expires. Each day can trigger one fast.
+
+The calculation uses all food calories in Health Connect, including synced meals. Changing or deleting records recalculates the fast. The **Fast-breaking calories** setting only filters meals for the regular timer and notifications. If **Strict fasting** is also on, both restrictions must end before you can log again.
+
 ## Food logging
 
 ### Scan a packaged food without an API key

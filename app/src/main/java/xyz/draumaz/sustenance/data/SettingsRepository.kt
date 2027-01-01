@@ -125,6 +125,8 @@ class SettingsRepository(private val context: Context) {
     private val alwaysBatchKey = booleanPreferencesKey("always_batch")
     private val gramIncrementEnabledKey = booleanPreferencesKey("gram_increment_enabled")
     private val gramIncrementKey = androidx.datastore.preferences.core.intPreferencesKey("gram_increment")
+    private val calorieFastEnabledKey = booleanPreferencesKey("calorie_fast_enabled")
+    private val calorieFastKcalKey = androidx.datastore.preferences.core.intPreferencesKey("calorie_fast_kcal")
     private val fastBreakingCaloriesKey = androidx.datastore.preferences.core.intPreferencesKey("fast_breaking_calories")
     private val fastingGoalHoursKey = androidx.datastore.preferences.core.floatPreferencesKey("fasting_goal_hours_v2")
     private val fastingGoalHoursOldKey = androidx.datastore.preferences.core.intPreferencesKey("fasting_goal_hours")
@@ -202,8 +204,24 @@ class SettingsRepository(private val context: Context) {
         prefs[fastBreakingCaloriesKey] ?: 0
     }
 
-    val fastingGoalHours: Flow<Float> = context.settingsDataStore.data.map { prefs ->
-        prefs[fastingGoalHoursKey] ?: (prefs[fastingGoalHoursOldKey]?.toFloat() ?: 16f)
+    private fun Preferences.fastHours() = this[fastingGoalHoursKey] ?: this[fastingGoalHoursOldKey]?.toFloat() ?: 16f
+
+    val fastingGoalHours: Flow<Float> = context.settingsDataStore.data.map { it.fastHours() }
+
+    // Older settings used a nonzero limit as the switch.
+    private fun Preferences.calorieFastEnabled() =
+        this[calorieFastEnabledKey] ?: ((this[calorieFastKcalKey] ?: 0) > 0)
+
+    suspend fun setCalorieFastEnabled(enabled: Boolean) {
+        editSyncable { it[calorieFastEnabledKey] = enabled }
+    }
+
+    val calorieFastRule = context.settingsDataStore.data.map { prefs ->
+        CalorieFastRule(prefs[calorieFastKcalKey] ?: 0, prefs.fastHours(), prefs.calorieFastEnabled())
+    }
+
+    suspend fun setCalorieFastKcal(kcal: Int) {
+        editSyncable { prefs -> prefs[calorieFastKcalKey] = kcal.coerceAtLeast(0) }
     }
 
     val fastingNotificationsEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
@@ -441,7 +459,9 @@ class SettingsRepository(private val context: Context) {
             put("gram_increment_enabled", prefs[gramIncrementEnabledKey] ?: false)
             prefs[gramIncrementKey]?.takeIf { it > 0 }?.let { put("gram_increment", it) }
             put("fast_breaking_calories", prefs[fastBreakingCaloriesKey] ?: 0)
-            put("fasting_goal_hours", (prefs[fastingGoalHoursKey] ?: 16f).toDouble())
+            put("fasting_goal_hours", prefs.fastHours().toDouble())
+            put("calorie_fast_enabled", prefs.calorieFastEnabled())
+            put("calorie_fast_kcal", prefs[calorieFastKcalKey] ?: 0)
             put("fasting_notifications_enabled", prefs[fastingNotificationsEnabledKey] ?: false)
             put("caloric_balance_notifications_enabled", prefs[caloricBalanceNotificationsEnabledKey] ?: false)
             put("strict_fasting_enabled", prefs[strictFastingEnabledKey] ?: false)
@@ -490,6 +510,12 @@ class SettingsRepository(private val context: Context) {
                     prefs.remove(gramIncrementKey)
                 }
                 if (obj.has("fast_breaking_calories")) prefs[fastBreakingCaloriesKey] = obj.optInt("fast_breaking_calories", 0)
+                if (obj.has("calorie_fast_enabled")) {
+                    prefs[calorieFastEnabledKey] = obj.optBoolean("calorie_fast_enabled")
+                } else if (obj.has("calorie_fast_kcal")) {
+                    prefs.remove(calorieFastEnabledKey)
+                }
+                if (obj.has("calorie_fast_kcal")) prefs[calorieFastKcalKey] = obj.optInt("calorie_fast_kcal", 0).coerceAtLeast(0)
                 if (obj.has("fasting_goal_hours")) prefs[fastingGoalHoursKey] = obj.optDouble("fasting_goal_hours", 16.0).toFloat()
                 if (obj.has("fasting_notifications_enabled")) prefs[fastingNotificationsEnabledKey] = obj.optBoolean("fasting_notifications_enabled")
                 if (obj.has("caloric_balance_notifications_enabled")) prefs[caloricBalanceNotificationsEnabledKey] = obj.optBoolean("caloric_balance_notifications_enabled")

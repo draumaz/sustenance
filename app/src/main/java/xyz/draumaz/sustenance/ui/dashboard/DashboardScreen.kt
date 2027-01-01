@@ -39,6 +39,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Lock
+import xyz.draumaz.sustenance.data.CalorieFast
+import xyz.draumaz.sustenance.ui.formatFastEnd
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -125,6 +128,7 @@ fun DashboardScreen(
     onOpenMetric: (Metric, Int) -> Unit,
     onManagePermissions: () -> Unit,
     onTimerClick: () -> Unit = {},
+    activeFast: CalorieFast.Active? = null,
     onDateChanged: (Int) -> Unit = {},
     /** The metric open in the detail pane beside the dashboard, on two-pane layouts. */
     selectedMetric: Metric? = null,
@@ -407,7 +411,7 @@ fun DashboardScreen(
                                     spaceBetweenWithMinGap(10.dp)
                                 },
                             ) {
-                                if (energyGroup.isNotEmpty() || balanceGroup.isNotEmpty() || lastLogTimerEnabled || weightGroup.isNotEmpty()) {
+                                if (energyGroup.isNotEmpty() || balanceGroup.isNotEmpty() || lastLogTimerEnabled || (activeFast != null && targetOffset == 0) || weightGroup.isNotEmpty()) {
                                     item {
                                         MetricSection(
                                             title = stringResource(R.string.section_energy),
@@ -431,9 +435,11 @@ fun DashboardScreen(
                                                         }
                                                     )
                                                 }
-                                                if (lastLogTimerEnabled) {
+                                                val fast = activeFast.takeIf { targetOffset == 0 }
+                                                if (lastLogTimerEnabled || fast != null) {
                                                     TimerChip(
-                                                        lastLogTime = if (targetOffset == 0) lastLogTime else null,
+                                                        lastLogTime = if (targetOffset == 0) fast?.start ?: lastLogTime else null,
+                                                        fastUntil = fast?.until,
                                                         stretch = if (targetOffset > 0) longestFastingMap[targetOffset] else null,
                                                         isToday = targetOffset == 0,
                                                         goalHours = fastingGoalHours,
@@ -649,6 +655,7 @@ private fun MetricSection(
 private fun TimerChip(
     lastLogTime: Instant?,
     stretch: FastingStretch? = null,
+    fastUntil: Instant? = null,
     isToday: Boolean = true,
     goalHours: Float,
     currentTime: Instant,
@@ -693,9 +700,10 @@ private fun TimerChip(
     )
     val accent = MaterialTheme.colorScheme.primary
     ProgressTile(
-        title = stringResource(R.string.time_since_last_ate),
+        title = if (fastUntil == null) stringResource(R.string.time_since_last_ate)
+            else stringResource(R.string.calorie_fast_until, formatFastEnd(context, fastUntil)),
         value = formatted,
-        icon = Icons.Rounded.History,
+        icon = if (fastUntil == null) Icons.Rounded.History else Icons.Rounded.Lock,
         shapeKey = "fasting",
         accent = accent,
         fill = accent,

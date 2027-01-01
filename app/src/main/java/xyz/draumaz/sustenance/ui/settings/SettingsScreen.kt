@@ -135,6 +135,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -199,6 +200,7 @@ private data class SettingsSectionEntry(
 @Composable
 fun SettingsScreen(
     settingsRepo: SettingsRepository,
+    fastingLimit: Int?,
     bottomInset: Dp,
     onManagePermissions: () -> Unit,
     onEditGoals: () -> Unit,
@@ -447,8 +449,54 @@ fun SettingsScreen(
                 onToggle = { vm.setLastLogTimerEnabled(!lastLogTimerEnabled) }
             )
 
-            RevealedRows(visible = lastLogTimerEnabled) {
-                val fastingGoalHours by vm.fastingGoalHours.collectAsStateWithLifecycle()
+            val rule by vm.calorieFastRule.collectAsStateWithLifecycle()
+            val fastingGoalHours by vm.fastingGoalHours.collectAsStateWithLifecycle()
+            val enabled = rule?.enabled == true
+            ToggleRow(
+                icon = Icons.Rounded.AccessTime,
+                title = stringResource(R.string.calorie_fast),
+                subtitle = stringResource(R.string.calorie_fast_summary),
+                checked = enabled,
+                onToggle = { vm.setCalorieFastEnabled(!enabled) },
+            )
+            RevealedRows(visible = enabled) {
+                var editedThreshold by remember { mutableStateOf<String?>(null) }
+                val value = editedThreshold ?: rule?.kcal?.takeIf { it > 0 }?.toString().orEmpty()
+                val automatic = value.isEmpty()
+                val missingGoal = rule?.duration?.isZero == true
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { input ->
+                        val kcal = if (input.isEmpty()) 0 else input.toIntOrNull()
+                        if (kcal != null && input.all { it.isDigit() }) {
+                            editedThreshold = input.takeUnless { kcal == 0 }.orEmpty()
+                            vm.setCalorieFastKcal(kcal)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(start = 16.dp, end = 24.dp, top = 8.dp, bottom = 8.dp)
+                        .onFocusChanged { if (!it.isFocused) editedThreshold = null },
+                    singleLine = true,
+                    label = {
+                        Text(if (automatic && fastingLimit != null) {
+                            stringResource(R.string.calorie_fast_current, fastingLimit.toString())
+                        } else stringResource(R.string.calorie_fast_limit))
+                    },
+                    suffix = { Text(stringResource(R.string.unit_kcal)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = missingGoal,
+                    supportingText = {
+                        Text(stringResource(when {
+                            missingGoal -> R.string.calorie_fast_goal_required
+                            !automatic -> R.string.calorie_fast_manual
+                            fastingLimit != null -> R.string.calorie_fast_auto
+                            else -> R.string.calorie_fast_setup
+                        }))
+                    },
+                )
+            }
+
+            RevealedRows(visible = lastLogTimerEnabled || enabled) {
                 var tempGoal by remember { mutableStateOf<String?>(null) }
 
                 Row(
@@ -476,7 +524,9 @@ fun SettingsScreen(
                     )
                     Spacer(Modifier.size(8.dp))
                 }
+            }
 
+            RevealedRows(visible = lastLogTimerEnabled) {
                 val fastBreakingCalories by vm.fastBreakingCalories.collectAsStateWithLifecycle()
                 // Local edits win over the stored value, so a save landing mid-typing can't reset the field.
                 var tempCalories by remember { mutableStateOf<String?>(null) }
