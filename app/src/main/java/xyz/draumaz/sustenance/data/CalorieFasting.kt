@@ -28,13 +28,21 @@ data class CalorieFastRule(
     val automatic get() = enabled && kcal == 0 && balanceGoal != 0f
     val configured get() = enabled && (kcal > 0 || automatic) && !duration.isZero
 
+    // Only a fixed cutoff replaces the Food card's projected goal, and only for today.
+    fun foodCardGoal(dateOffset: Int, defaultGoal: Float?): Float? =
+        if (dateOffset == 0 && configured && kcal > 0) kcal.toFloat() else defaultGoal
+
     // Use the same conversion as FastingNotificationScheduler, including fractional hours.
     val duration: Duration = if (hours.isFinite() && hours > 0f) {
         Duration.ofSeconds((hours * 3600).toLong())
     } else Duration.ZERO
 }
 
-data class CalorieFastSnapshot(val status: CalorieFast, val automaticLimit: Int? = null)
+data class CalorieFastSnapshot(
+    val status: CalorieFast,
+    val automaticLimit: Int? = null,
+    val remainingKcal: Int? = null,
+)
 
 data class MealEnergy(val time: Instant, val kcal: Double)
 
@@ -67,20 +75,21 @@ class CalorieFasting(
             // Include the entire first possible day, even when its earlier meals are
             // outside the duration. Midnight resets the sum, never an active fast.
             val firstDay = instant.minus(rule.duration).atZone(localZone).toLocalDate()
-            val logDay = pending?.time?.atZone(localZone)?.toLocalDate()
-            val startDay = minOf(firstDay, logDay ?: firstDay)
-            val from = startDay.atStartOfDay(localZone).toInstant()
             val localNow = instant.atZone(localZone).toLocalDateTime()
+            val today = localNow.toLocalDate()
+            val logDay = pending?.time?.atZone(localZone)?.toLocalDate() ?: today
+            val startDay = minOf(firstDay, logDay)
+            val from = startDay.atStartOfDay(localZone).toInstant()
             val burns = if (rule.automatic) readBurn(startDay, localNow) else emptyMap()
             // Re-evaluate each day's crossing against its own burn, so today's
             // activity can reopen logging without changing yesterday's cutoff.
             fun limitFor(date: LocalDate): Int? = if (!rule.automatic) rule.kcal else
                 burns[date]?.let { (it - rule.balanceGoal).coerceAtLeast(0.0).roundToInt() }
-            val todayLimit = limitFor(localNow.toLocalDate())
+            val todayLimit = limitFor(today)
             // Reserve calories for entries timed later today without starting their fast early.
             val end = instant.plusMillis(1)
-            val logEnd = logDay?.plusDays(1)?.atStartOfDay(localZone)?.toInstant()
-            val meals = readMeals(from, maxOf(end, logEnd ?: end))
+            val logEnd = logDay.plusDays(1).atStartOfDay(localZone).toInstant()
+            val meals = readMeals(from, maxOf(end, logEnd))
             var logged = 0.0
             var day = startDay
             var crossed = false
@@ -105,7 +114,7 @@ class CalorieFasting(
                     if (until > instant) result = CalorieFast.Active(meal.time, until)
                 }
             }
-            val logLimit = logDay?.let(::limitFor)
+            val logLimit = limitFor(logDay)
             val status = when {
                 result is CalorieFast.Active -> result
                 todayLimit == null || (pending != null && logLimit == null) -> CalorieFast.Unavailable
@@ -115,7 +124,14 @@ class CalorieFasting(
                     CalorieFast.OverLimit((logLimit - logged).coerceAtLeast(0.0))
                 else -> CalorieFast.Open
             }
-            CalorieFastSnapshot(status, todayLimit.takeIf { rule.automatic })
+            // An overnight fast still blocks logging after the daily total resets.
+            // Round down so a fractional remainder never suggests an oversized portion.
+            val remaining = when {
+                pending != null || todayLimit == null -> null
+                status is CalorieFast.Active -> 0
+                else -> (todayLimit - logged).coerceAtLeast(0.0).toInt()
+            }
+            CalorieFastSnapshot(status, todayLimit.takeIf { rule.automatic }, remaining)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

@@ -64,7 +64,12 @@ import java.util.Locale
 import kotlin.math.abs
 
 /** What the fasting widget needs to draw; [lastLog] null means unknown or nothing logged. */
-internal data class FastState(val lastLog: Instant?, val goalHours: Float, val now: Instant) {
+internal data class FastState(
+    val lastLog: Instant?,
+    val goalHours: Float,
+    val now: Instant,
+    val remainingKcal: Int? = null,
+) {
     val elapsed: Duration get() = lastLog?.let { Duration.between(it, now).coerceAtLeast(Duration.ZERO) } ?: Duration.ZERO
     val progress: Float
         get() = if (lastLog == null || goalHours <= 0f) 0f
@@ -96,6 +101,7 @@ class FastingWidget : GlanceAppWidget() {
         val settings = app.settings
         val initialLastLog = readLastLog(app, settings.fastBreakingCalories.first())
         val initialGoal = settings.fastingGoalHours.first()
+        val initialFast = app.calorieFasting.snapshot.first()
 
         provideContent {
             // Glance runs provideGlance once per session and keeps the session composing for a
@@ -107,7 +113,10 @@ class FastingWidget : GlanceAppWidget() {
             val goalHours by settings.fastingGoalHours.collectAsState(initialGoal)
             val lastLog by remember { lastLogUpdates(app) }.collectAsState(initialLastLog)
             // The fill is relative to now, so take the time anew whenever an input changes.
-            val state = remember(lastLog, goalHours) { FastState(lastLog, goalHours, Instant.now()) }
+            val fast by app.calorieFasting.snapshot.collectAsState(initialFast)
+            val state = remember(lastLog, goalHours, fast.remainingKcal) {
+                FastState(lastLog, goalHours, Instant.now(), fast.remainingKcal)
+            }
             LaunchedEffect(state.lastLog) { scheduleDayRollover(context, state.lastLog, state.now) }
             FastingContent(state)
         }
@@ -152,6 +161,7 @@ internal fun FastingContent(state: FastState) {
     val context = LocalContext.current
     val size = LocalSize.current
     val textColor = context.dayNight(R.color.widget_fasting_text)
+    val remaining = state.remainingKcal?.let { context.getString(R.string.widget_fasting_remaining, it.toString()) }
     val compact = size.height < 72.dp
     // The lock-screen hub (and 4x2+ home-screen placements) hand us roughly 400x250dp: there the
     // medium layout is a small block lost in the middle, so spread it out and scale the clock.
@@ -213,9 +223,32 @@ internal fun FastingContent(state: FastState) {
             FastingFill.None -> Unit
         }
 
-        if (compact) {
+        if (compact && remaining != null && size.width < 180.dp) {
+            // A narrow single-cell widget has room for two short lines, but not both side by side.
+            val scale = fitScale(
+                context = context,
+                lines = listOf(
+                    TextFitLine(listOf(elapsedFitRun(context, state, 16f))),
+                    TextFitLine(listOf(TextFitRun(remaining, 11f, TextFitWeight.Medium))),
+                ),
+                availableWidthDp = (size.width - 16.dp).value,
+                availableHeightDp = (size.height - 4.dp).value,
+            )
+            Column(
+                modifier = GlanceModifier.fillMaxSize().padding(horizontal = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Elapsed(state, 16f, scale)
+                Text(
+                    text = remaining,
+                    maxLines = 1,
+                    style = TextStyle(color = textColor, fontSize = fittedSp(11f, scale), fontWeight = FontWeight.Medium),
+                )
+            }
+        } else if (compact) {
             val clockPreferredSp = if (size.height < 52.dp) 16f else 19f
-            val goal = if (size.width >= 180.dp) {
+            val goal = remaining ?: if (size.width >= 180.dp) {
                 compactGoalText(context, state, full = size.width >= 240.dp)
             } else {
                 null
@@ -247,7 +280,7 @@ internal fun FastingContent(state: FastState) {
                 }
             }
         } else if (large) {
-            val label = context.getString(R.string.time_since_last_ate)
+            val label = remaining ?: context.getString(R.string.time_since_last_ate)
             val percent = if (state.lastLog != null) percentText(context, state) else null
             // Sized so the widest reading ("1d 23h 59m") still fits on one line.
             val clockPreferredSp = minOf(size.height.value * 0.22f, size.width.value * 0.13f).coerceIn(28f, 56f)
@@ -297,7 +330,7 @@ internal fun FastingContent(state: FastState) {
                 )
             }
         } else {
-            val label = context.getString(R.string.time_since_last_ate)
+            val label = remaining ?: context.getString(R.string.time_since_last_ate)
             val footer = footerText(context, state, withGoalTime = true, withSince = size.width >= 260.dp)
             val clockPreferredSp = if (size.height >= 110.dp && size.width >= 160.dp) 32f else 24f
             val scale = fitScale(

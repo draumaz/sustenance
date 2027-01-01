@@ -45,9 +45,12 @@ class FastingTileService : TileService() {
         val schema = device.rendererSchemaVersion
         val live = schema.major > 1 || (schema.major == 1 && schema.minor >= 200)
         val canTranslate = schema.major > 1 || (schema.major == 1 && schema.minor >= 400)
+        val heading = fast?.remainingToday(now)?.let {
+            getString(R.string.widget_fasting_remaining, it.toString())
+        } ?: getString(R.string.time_since_last_ate)
         val text = Layout.Column.Builder()
             .setHorizontalAlignment(Layout.HORIZONTAL_ALIGN_START)
-            .addContent(label(getString(R.string.time_since_last_ate), 13f))
+            .addContent(label(heading, 13f))
             .addContent(Layout.Spacer.Builder().setHeight(dp(2f)).build())
         if (fast == null) {
             text.addContent(label(getString(R.string.fasting_waiting), 12f, lines = 4))

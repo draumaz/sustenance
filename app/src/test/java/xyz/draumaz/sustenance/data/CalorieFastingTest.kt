@@ -35,6 +35,44 @@ class CalorieFastingTest {
         readBurn = { _, _ -> burns },
     )
 
+    @Test fun `only a fixed enabled cutoff overrides todays Food card`() {
+        val fixed = CalorieFastRule(1600, 16f, enabled = true, balanceGoal = 300f)
+        assertEquals(1600f, fixed.foodCardGoal(0, 2200f))
+        assertEquals(1600f, fixed.foodCardGoal(0, null))
+        assertEquals(2200f, fixed.foodCardGoal(1, 2200f))
+        assertEquals(2200f, fixed.copy(enabled = false).foodCardGoal(0, 2200f))
+        assertEquals(2200f, fixed.copy(kcal = 0).foodCardGoal(0, 2200f))
+        assertEquals(2200f, fixed.copy(hours = 0f).foodCardGoal(0, 2200f))
+    }
+
+    @Test fun `allowance counts all portions including later entries and never rounds up`() = runBlocking {
+        val gate = gate()
+        assertEquals(1800, gate.snapshot.first().remainingKcal)
+        meals += MealEnergy(trigger.minusSeconds(86400), 400.0)
+        meals += MealEnergy(trigger, 1400.25)
+        meals += MealEnergy(trigger.plusSeconds(60), 100.0)
+        assertEquals(299, gate.snapshot.first().remainingKcal)
+        meals += MealEnergy(trigger, 500.0)
+        assertEquals(0, gate.snapshot.first().remainingKcal)
+        now = trigger.plusSeconds(8 * 3600)
+        assertEquals(0, gate.snapshot.first().remainingKcal)
+        now = trigger.plusSeconds(16 * 3600)
+        assertEquals(1800, gate.snapshot.first().remainingKcal)
+        rules.value = rules.value.copy(enabled = false)
+        assertEquals(null, gate.snapshot.first().remainingKcal)
+    }
+
+    @Test fun `automatic allowance follows burn and hides missing data`() = runBlocking {
+        val gate = dynamicGate()
+        rules.value = CalorieFastRule(0, 16f, enabled = true, balanceGoal = 300f)
+        meals += MealEnergy(now, 1660.0)
+        assertEquals(40, gate.snapshot.first().remainingKcal)
+        burns[today] = 2100.0
+        assertEquals(140, gate.snapshot.first().remainingKcal)
+        burns.clear()
+        assertEquals(null, gate.snapshot.first().remainingKcal)
+    }
+
     @Test fun `live burn and signed goals change the limit until manually overridden`() = runBlocking {
         rules.value = CalorieFastRule(0, 16f, enabled = true, balanceGoal = 300f)
         withTimeout(5000) {
@@ -46,7 +84,7 @@ class CalorieFastingTest {
             rules.value = rules.value.copy(balanceGoal = -200f)
             assertEquals(2350, states.receive().automaticLimit)
             rules.value = rules.value.copy(kcal = 1750)
-            assertEquals(CalorieFastSnapshot(CalorieFast.Open), states.receive())
+            assertEquals(1750, states.receive().remainingKcal)
             meals += MealEnergy(now, 1750.0)
             changes.emit(Unit)
             assertTrue(states.receive().status is CalorieFast.Active)

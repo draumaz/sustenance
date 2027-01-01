@@ -22,7 +22,7 @@ Optional AI food logging and daily summaries work with **Google AI Studio (Gemin
 Turn on **Intermittent fasting** in **Settings → Fasting** and set your fasting goal in hours. Switching it off keeps your saved limit.
 
 - Leave **Calorie limit** blank to use your calorie balance goal. The limit uses calories burned so far today, subtracting a deficit or adding a surplus. With 1,800 kcal burned and a 300 kcal deficit goal, the limit is 1,500 kcal. Burning another 100 kcal raises it to 1,600 kcal and can reopen logging. The app checks again before saving.
-- Enter a number for a fixed limit. Clear it to return to automatic updates. Without a balance goal or a fixed limit, logging stays open. If Health Connect can’t supply burn data for an automatic limit, enter a fixed limit or switch fasting off to log.
+- Enter a number for a fixed limit. Today’s Food card fills toward that limit while the balance card keeps tracking your balance goal. Clear the limit to return to automatic updates. Without a balance goal or a fixed limit, logging stays open. If Health Connect can’t supply burn data for an automatic limit, enter a fixed limit or switch fasting off to log.
 
 If a portion would take you over the threshold, Sustenance shows how many calories remain and keeps the review open so you can adjust it. Reaching the threshold exactly saves the meal and starts the fast. While the threshold remains met, Sustenance pauses new food logs until the fasting goal has elapsed from that meal’s recorded time. For example, reaching the threshold at 6 PM with a 16-hour goal pauses logging until 10 AM the next day. Today shows the end time. The daily total resets at midnight, and an active fast continues until it expires. Each day can trigger one fast.
 
@@ -77,7 +77,7 @@ Sustenance saves a successful summary on your device until the local date change
 
 ## Widgets and Wear OS
 
-- Tap a metric on the nutrition widget to open its details. Tap the fasting widget to open **Settings → Fasting**.
+- Tap a metric on the nutrition widget to open its details. Tap the fasting widget to open **Settings → Fasting**. With intermittent fasting configured, the widget and Wear OS fasting tile show how many whole calories remain before the cutoff. They show zero during an active fast.
 - The Wear OS app and tile display data from your paired phone through the Wearable Data Layer. They work without a self-hosted server.
 
 ## Sync across Android devices

@@ -44,7 +44,9 @@ object WearSync {
         // Publish independently so a missing daily dashboard cannot erase the timer.
         val lastLog = readLastLog(app, app.settings.fastBreakingCalories.first())
         if (lastLog != null) {
+            val remaining = app.calorieFasting.snapshot.first().remainingKcal
             publish(context, PATH_FASTING, JSONObject()
+                .put("remainingKcal", remaining)
                 .put("lastLog", lastLog.toEpochMilli())
                 .put("goalHours", app.settings.fastingGoalHours.first().toDouble())
                 .put("updatedAt", System.currentTimeMillis())

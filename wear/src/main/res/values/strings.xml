@@ -18,6 +18,7 @@
     <string name="fasting_since">Since %1$s</string>
     <string name="fasting_by">Goal at %1$s</string>
     <string name="fasting_waiting">Open Sustenance on your phone to sync your fast.</string>
+    <string name="widget_fasting_remaining">%1$s kcal left</string>
     <string name="widget_fasting_goal_by">Goal %1$sh by %2$s</string>
     <string name="time_since_last_ate">Time fasting</string>
     <string name="fasting_day">d</string>

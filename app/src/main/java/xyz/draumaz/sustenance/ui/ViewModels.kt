@@ -366,11 +366,17 @@ class SettingsViewModel(
     val calorieFastRule = repository.calorieFastRule.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     fun setCalorieFastEnabled(enabled: Boolean) {
-        viewModelScope.launch { repository.setCalorieFastEnabled(enabled) }
+        viewModelScope.launch {
+            repository.setCalorieFastEnabled(enabled)
+            WidgetUpdateWorker.enqueue(app)
+        }
     }
 
     fun setCalorieFastKcal(kcal: Int) {
-        viewModelScope.launch { repository.setCalorieFastKcal(kcal) }
+        viewModelScope.launch {
+            repository.setCalorieFastKcal(kcal)
+            WidgetUpdateWorker.enqueue(app)
+        }
     }
 
     val fastBreakingCalories = repository.fastBreakingCalories.stateIn(viewModelScope, SharingStarted.Eagerly, 0)

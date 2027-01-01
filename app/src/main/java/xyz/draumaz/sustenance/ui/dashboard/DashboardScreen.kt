@@ -148,6 +148,7 @@ fun DashboardScreen(
     val lastLogTimerEnabled by vm.lastLogTimerEnabled.collectAsStateWithLifecycle()
     val longestFastingMap by vm.longestFastingMap.collectAsStateWithLifecycle()
     val fastingGoalHours by vm.fastingGoalHours.collectAsStateWithLifecycle()
+    val fastingRule by settingsRepo.calorieFastRule.collectAsStateWithLifecycle(initialValue = null)
     var currentTime by remember { mutableStateOf(Instant.now()) }
     val topAppBarState = rememberTopAppBarState()
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(topAppBarState)
@@ -385,7 +386,13 @@ fun DashboardScreen(
                             val weightMetric = listOf(Metric.WEIGHT)
                             val microMetrics = listOf(Metric.SUGAR, Metric.SATURATED_FAT, Metric.SODIUM)
 
-                            val energyGroup = currentData.filter { it.metric in energyMetrics }
+                            // Keep the balance card and historical targets independent of a manual fasting cap.
+                            val energyGroup = currentData.filter { it.metric in energyMetrics }.map { summary ->
+                                val goal = fastingRule?.foodCardGoal(targetOffset, summary.goal)
+                                if (summary.metric == Metric.FOOD && goal != null && goal != summary.goal) {
+                                    summary.copy(goal = goal)
+                                } else summary
+                            }
                             val balanceGroup = currentData.filter { it.metric in balanceMetric }
                             val weightGroup = currentData.filter { it.metric in weightMetric }
                             val microsGroup = microMetrics.mapNotNull { m -> currentData.find { it.metric == m } }

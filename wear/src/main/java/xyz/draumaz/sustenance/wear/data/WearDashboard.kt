@@ -78,7 +78,10 @@ object DashboardStore {
             val start = obj.optLong("lastLog")
             val hours = obj.optDouble("goalHours")
             if (start > 0 && hours.isFinite() && hours > 0) {
-                WearFast(Instant.ofEpochMilli(start), hours, Instant.ofEpochMilli(obj.getLong("updatedAt")))
+                WearFast(
+                    Instant.ofEpochMilli(start), hours, Instant.ofEpochMilli(obj.getLong("updatedAt")),
+                    obj.optInt("remainingKcal", -1).takeIf { it >= 0 },
+                )
             } else null
         }) { it.updatedAt }
 

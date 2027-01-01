@@ -51,6 +51,27 @@ class FastingWidgetLayoutTest {
     )
 
     @Test
+    fun remainingCaloriesFitEveryWidgetSize() {
+        for ((width, height) in listOf(110 to 40, 200 to 50, 180 to 100, 411 to 251)) {
+            render(width, height, fastingFor(8).copy(remainingKcal = 420)) {
+                exists("420 kcal left", false)
+                if (height >= 72) exists("Goal 16h", true)
+            }
+        }
+    }
+
+    @Test
+    fun zeroCaloriesIsDifferentFromDisabled() = render(200, 50, fastingFor(1).copy(remainingKcal = 0)) {
+        exists("0 kcal left", false)
+    }
+
+    @Test
+    fun noPriorMealStillShowsAllowance() = render(180, 100, FastState(null, 16f, now, 1800)) {
+        exists("1800 kcal left", false)
+        exists("No meals logged yet", false)
+    }
+
+    @Test
     fun tapOpensFastingSettings() = runGlanceAppWidgetUnitTest {
         val context = ApplicationProvider.getApplicationContext<Application>()
         setAppWidgetSize(DpSize(200.dp, 100.dp))
