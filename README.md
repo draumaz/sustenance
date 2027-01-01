@@ -14,7 +14,7 @@ Optional AI food logging and daily summaries work with **Google AI Studio (Gemin
 
 - **Today** shows energy, macros, micronutrients, and weight. Tap a metric for charts and history. Pull down to refresh or pull up past the bottom to see earlier days.
 - **Insights** compares your intake with your goals and with yesterday at the same time. Look back over the past seven days or adjust your goals.
-- **Settings → Goals → Daily goals** lets you set nutrient targets and a weight goal. A calorie balance goal adjusts your food target as your projected calorie burn changes.
+- **Settings → Goals → Daily goals** lets you set nutrient targets and a weight goal. A calorie balance goal adjusts your food target as your projected calorie burn changes. The Caloric Balance card compares your intake with calories burned so far and shows how far you are from that goal right now.
 - **Settings → Fasting** lets you set a fasting goal, choose how many calories break a fast, and turn on goal notifications. **Strict fasting** blocks photo logging and repeat logs from History during a daily window you choose.
 
 ### Intermittent fasting

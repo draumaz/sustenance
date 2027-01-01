@@ -329,23 +329,22 @@ class HealthConnectManager(internal val context: Context) {
         return@coroutineScope rawSummaries
     }
 
-    /**
-     * Appends "(x left/over)" against the food goal to the caloric balance, the hint Food's
-     * half-width card has no room for. The food goal here is the one the card's fill uses: the
-     * one implied by a balance goal when there is one, so what's left is what can still be eaten
-     * while keeping the deficit.
-     */
-    private fun withFoodLeftOnBalance(summaries: List<MetricSummary>): List<MetricSummary> {
-        val food = summaries.find { it.metric == Metric.FOOD } ?: return summaries
-        val foodGoal = food.goal ?: return summaries
-        if (!food.hasData) return summaries
-        val diff = foodGoal - (food.spark.lastOrNull() ?: 0f)
-        // Say whose budget this is: "(5 over)" next to a balance read as the balance being over.
+    internal fun withFoodLeftOnBalance(summaries: List<MetricSummary>): List<MetricSummary> {
+        val balance = summaries.find { it.metric == Metric.CALORIC_BALANCE && it.hasData } ?: return summaries
+        // Health Connect balance is burned minus eaten. Compare the same live value
+        // used in the headline with the signed goal, even before the deficit is earned.
+        val goal = balance.goal
+        val diff = if (goal != null && goal != 0f) {
+            (balance.spark.lastOrNull() ?: return summaries) - goal
+        } else {
+            val food = summaries.find { it.metric == Metric.FOOD && it.hasData } ?: return summaries
+            (food.goal ?: return summaries) - (food.spark.lastOrNull() ?: return summaries)
+        }
         val label = context.getString(if (diff >= 0f) R.string.left_to_eat else R.string.over)
         val unit = context.getString(Metric.FOOD.unitRes)
         val suffix = " (${Metric.FOOD.formatValue(abs(diff))} $unit $label)"
         return summaries.map {
-            if (it.metric == Metric.CALORIC_BALANCE && it.hasData) it.copy(value = it.value + suffix) else it
+            if (it === balance) it.copy(value = it.value + suffix) else it
         }
     }
 
