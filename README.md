@@ -34,10 +34,10 @@ The calculation uses all food calories in Health Connect, including synced meals
 
 Tap **+ Log** on Today. Both scanning options open an editable Nutrition Facts review. Nothing is saved until you tap **Log food**.
 
-- **Label photo** — Frame one US Nutrition Facts panel, including the serving size in grams, calories, total fat, total carbohydrate and protein. Hold still until the label glows and a compact Nutrition Facts panel replaces the detail fields. Tap **Review** to expand it, or dismiss it to return to the fields. You can also submit a single photo from the camera, gallery or share sheet. Label recognition runs on your device even when barcode suggestions are off. Check the name and amount before saving. Dual-column panels and liquid-only serving sizes are unsupported.
-- **Barcode** — Hold the camera over a UPC or EAN until a suggestion appears. Use the usual submit button, now labeled **Review**, to open the product. Dismiss the suggestion to photograph the label instead. The review starts with one serving when available, otherwise 100 g.
+- **Label photo** — Frame one US Nutrition Facts panel, including the serving size in grams or millilitres, calories, total fat, total carbohydrate and protein. Hold still until the label glows and a compact Nutrition Facts panel replaces the detail fields. Tap **Review** to expand it, or dismiss it to return to the fields. You can also submit a single photo from the camera, gallery or share sheet. Label recognition runs on your device even when barcode suggestions are off. Check the name and amount before saving. Dual-column panels are unsupported.
+- **Barcode** — Hold the camera over a UPC or EAN until a suggestion appears. Use the usual submit button, now labeled **Review**, to open the product. Dismiss the suggestion to photograph the label instead. The review starts with one serving when available, otherwise 100 g. Drinks measured in ml require explicit per-serving values.
 - **Autofill** — Barcode matches fill in the available name, brand, portion and serving description. Your edits take priority. Dismissing the suggestion removes only the autofilled values.
-- **Missing values** — Review keeps printed zeros and leaves unknown nutrients blank. Enter the missing amounts yourself or leave them out of Health Connect.
+- **Missing values** — Review keeps printed zeros and leaves unknown nutrients blank, including caffeine. Enter the missing amounts yourself or leave them out of Health Connect.
 
 ### Set up an optional provider
 
@@ -63,11 +63,21 @@ With AI configured, ordinary food photos and unreadable labels go to your select
 - **Batch mode** lets you combine photos, add details such as portion sizes, or describe a meal entirely in text. Turn on **Always batch** to start in this mode every time you tap **+ Log**.
 - **History** lets you search for a previous meal and log it again without another AI request. Long-press a food to pin or unpin it.
 
-Review the nutrition estimate, adjust the serving weight if needed, then tap **Log food** to save the entry to Health Connect.
+Review the nutrition estimate, adjust the portion if needed, then tap **Log food** to save the entry to Health Connect.
 
 | Capture a meal | Review the estimate |
 |:---:|:---:|
 | ![Food camera](img/sust-itemscan.jpg) | ![Serving size and nutrition facts](img/sust-itemlog.jpg) |
+
+### Log caffeine in Tabletka
+
+Check the caffeine amount in the food review. It scales with your portion, and you can edit or clear it before saving. A label can give the amount per serving, per single-serving can or bottle, or per 100 g or 100 ml. AI results may be estimates.
+
+When a compatible Tabletka build is installed, saving a food with caffeine in Health Connect brings up **Log caffeine in Tabletka?** Choose **Log caffeine** to send the food name, milligrams, estimate flag, meal time and a unique log ID directly to Tabletka on this device. **Not now** keeps the food entry and skips the dose. No photo or other nutrients go to Tabletka.
+
+Turn on **Settings → Logging → Always log caffeine in Tabletka** to skip the prompt. This choice stays on this device. Tabletka confirms each saved dose with a short notification when allowed. A later edit or deletion in either app leaves the other journal unchanged.
+
+Both apps need the same signing certificate and build type. When sideloading, install Tabletka first, then Sustenance in a separate step. A joint update can leave Android’s caffeine permission ungranted. Reinstalling the same signed Sustenance APK in place with `adb install -r` restores the permission without clearing data.
 
 ## AI summaries in Insights
 

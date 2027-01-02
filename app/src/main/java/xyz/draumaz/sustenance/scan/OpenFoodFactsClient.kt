@@ -81,25 +81,32 @@ internal fun parseProduct(product: JSONObject): ScannedFood? {
     val facts = product.optJSONObject("nutriments") ?: return null
     val size = product.optString("serving_size")
     val unit = product.optString("serving_quantity_unit").lowercase()
-    // The review dialog and HC serving suffix are gram-based. Don't silently treat ml as g.
-    if (unit == "ml" || product.optString("product_quantity_unit") == "ml" ||
-        Regex("""(?i)\d\s*ml\b""").containsMatchIn(size)) return null
+    val liquid = unit == "ml" || product.optString("product_quantity_unit").equals("ml", ignoreCase = true) ||
+        Regex("""(?i)\d\s*ml\b""").containsMatchIn(size)
     val serving = product.optDouble("serving_quantity").takeIf { (unit == "g" || unit.isBlank()) && it in 1.0..10000.0 }
         ?: Regex("""(?i)(\d+(?:[.,]\d+)?)\s*g\b""").find(size)?.groupValues?.get(1)?.replace(',', '.')?.toDoubleOrNull()
 
-    fun read(basis: String, grams: Double): ScannedFood? {
+    fun read(basis: String, quantity: Double, servingUnit: String = "g"): ScannedFood? {
         fun nutrient(key: String) = facts.optDouble("${key}_$basis").takeIf { it.isFinite() && it >= 0 }
         val kcal = nutrient("energy-kcal") ?: nutrient("energy-kj")?.div(4.184) ?: return null
         // OFF's normalized fields are in grams, including sodium, regardless of the label unit.
         val food = FoodNutrients(
-            foodItem = name, servingSize = "${grams}g", calories = kcal,
+            foodItem = name, servingSize = "$quantity$servingUnit", calories = kcal,
             protein = nutrient("proteins") ?: return null, fat = nutrient("fat") ?: return null,
             carbs = nutrient("carbohydrates-total") ?: nutrient("carbohydrates") ?: return null,
             sugar = nutrient("sugars"), fiber = nutrient("fiber"), saturatedFat = nutrient("saturated-fat"),
             sodium = nutrient("sodium")?.times(1000) ?: nutrient("salt")?.times(400),
+            caffeineMg = nutrient("caffeine")?.times(1000)?.takeIf { it <= 10_000 },
             source = FoodSource.OPEN_FOOD_FACTS,
         )
-        return ScannedFood(grams, food, fields).takeIf { it.valid() }
+        return ScannedFood(quantity, food, fields).takeIf { it.valid() }
+    }
+    // Only use explicit per-serving values for liquids. A 100 g basis cannot be
+    // converted to ml without knowing the density.
+    if (liquid) {
+        val ml = product.optDouble("serving_quantity").takeIf { unit == "ml" && it in 1.0..10000.0 }
+            ?: return null
+        return read("serving", ml, "ml")
     }
     val base = read("100g", 100.0)
     if (serving == null) return base

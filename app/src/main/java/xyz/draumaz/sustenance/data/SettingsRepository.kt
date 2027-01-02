@@ -122,6 +122,15 @@ class SettingsRepository(private val context: Context) {
         context.settingsDataStore.edit { it[barcodeKey] = enabled }
     }
 
+    // Consent to share food details is local to this installation. Keep it out of
+    // settings sync and Android backups, even when both devices have Tabletka.
+    private val autoLogCaffeineKey = booleanPreferencesKey("auto_log_caffeine")
+    val autoLogCaffeine = context.secretsDataStore.data.map { it[autoLogCaffeineKey] ?: false }
+
+    suspend fun setAutoLogCaffeine(enabled: Boolean) {
+        context.secretsDataStore.edit { it[autoLogCaffeineKey] = enabled }
+    }
+
     private val alwaysBatchKey = booleanPreferencesKey("always_batch")
     private val gramIncrementEnabledKey = booleanPreferencesKey("gram_increment_enabled")
     private val gramIncrementKey = androidx.datastore.preferences.core.intPreferencesKey("gram_increment")

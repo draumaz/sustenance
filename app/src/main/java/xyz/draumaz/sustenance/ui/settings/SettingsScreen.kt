@@ -46,6 +46,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.LocalCafe
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Balance
@@ -367,6 +368,14 @@ fun SettingsScreen(
                 subtitle = stringResource(R.string.barcode_lookup_summary),
                 checked = barcodeLookup,
                 onToggle = { vm.setBarcodeLookup(!barcodeLookup) }
+            )
+            val autoLogCaffeine by vm.autoLogCaffeine.collectAsStateWithLifecycle()
+            ToggleRow(
+                icon = Icons.Rounded.LocalCafe,
+                title = stringResource(R.string.tabletka_auto),
+                subtitle = stringResource(R.string.tabletka_auto_summary),
+                checked = autoLogCaffeine,
+                onToggle = { vm.setAutoLogCaffeine(!autoLogCaffeine) }
             )
             val alwaysBatch by vm.alwaysBatch.collectAsStateWithLifecycle()
             ToggleRow(

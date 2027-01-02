@@ -153,11 +153,30 @@ class FoodAnalysisTest {
             coordinator.analyze(emptyList(), details, partial).getOrThrow(),
         )) {
             assertNull(result.sodium)
+            assertNull(result.caffeineMg)
             assertEquals(0.0, result.fiber)
             assertEquals(90.0, result.calories, 0.001)
             assertEquals(FoodSource.LABEL, result.source)
         }
         assertEquals(1, reads)
+    }
+
+    @Test fun matchedBarcodeSkipsOcrAndAiEvenWithOnlyRequiredNutrientsAndCaffeine() = runBlocking {
+        val product = parseProduct(JSONObject("""{"product_name":"Citrus Drink","brands":"Example",
+            "serving_quantity":500,"serving_quantity_unit":"ml","nutriments":{"energy-kcal_serving":5,
+            "proteins_serving":0,"fat_serving":0,"carbohydrates_serving":1,"caffeine_serving":0.16}}"""))!!
+        var reads = 0
+        val coordinator = FoodAnalysisCoordinator({ error("AI initialized for a barcode") }, "Label") { _, _ ->
+            reads++
+            null
+        }
+        val details = ScanEdits(portion = "250ml", notes = "private notes").display(product)
+        val result = coordinator.analyze(emptyList(), details, product).getOrThrow()
+        assertEquals(0, reads)
+        assertEquals(FoodSource.OPEN_FOOD_FACTS, result.source)
+        assertEquals("Example Citrus Drink", result.foodItem)
+        assertEquals(80.0, result.caffeineMg)
+        assertTrue(listOf(result.sodium, result.saturatedFat, result.fiber, result.sugar).all { it == null })
     }
 
     @Test fun onlySinglePhotosUseOcrAndFailuresFallBack() = runBlocking {
@@ -178,6 +197,16 @@ class FoodAnalysisTest {
             FoodAnalysisCoordinator({ model }, "Label") { _, _ -> throw CancellationException() }
                 .analyze(listOf(photo), FoodDetails())
         }
+    }
+
+    @Test fun liquidProductUsesExplicitServingWithoutTreatingGramsAsMl() {
+        val product = JSONObject("""{"product_name":"Energy drink","serving_quantity":250,
+            "serving_quantity_unit":"ml","nutriments":{"energy-kcal_serving":5,"proteins_serving":0,
+            "fat_serving":0,"carbohydrates_serving":1,"caffeine_serving":0.08,"caffeine_100g":0.1}}""")
+        val matched = parseProduct(product)!!
+        assertEquals("250ml", ScanEdits().display(matched).portion)
+        assertEquals(80.0, matched.food.caffeineMg)
+        assertEquals(40.0, matched.scaledTo(125.0).food.caffeineMg)
     }
 
     @Test fun productUsesConsistentBasisAndMilligrams() {

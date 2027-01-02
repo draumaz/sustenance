@@ -136,10 +136,15 @@ class HealthConnectManager(internal val context: Context) {
         }
     }
 
-    suspend fun writeNutrition(nutrients: FoodNutrients, servingCount: Double, timestamp: Instant = Instant.now()) {
-        val baseGrams = "(\\d+(?:[.,]\\d+)?)".toRegex().find(nutrients.servingSize)?.groupValues?.get(1)?.replace(',', '.')?.toDoubleOrNull() ?: 100.0
-        val totalGrams = kotlin.math.round(baseGrams * servingCount).toInt()
-        val entryName = "${cleanFoodName(nutrients.foodItem)} (${totalGrams}g)"
+    suspend fun writeNutrition(
+        nutrients: FoodNutrients,
+        servingCount: Double,
+        timestamp: Instant = Instant.now(),
+        logId: UUID = UUID.randomUUID(),
+    ) {
+        val baseQuantity = "(\\d+(?:[.,]\\d+)?)".toRegex().find(nutrients.servingSize)?.groupValues?.get(1)?.replace(',', '.')?.toDoubleOrNull() ?: 100.0
+        val totalQuantity = kotlin.math.round(baseQuantity * servingCount).toInt()
+        val entryName = "${cleanFoodName(nutrients.foodItem)} ($totalQuantity${nutrients.servingUnit})"
 
         val record = NutritionRecord(
             startTime = timestamp,
@@ -154,9 +159,10 @@ class HealthConnectManager(internal val context: Context) {
             dietaryFiber = nutrients.fiber?.let { Mass.grams((it * servingCount).coerceAtLeast(0.0)) },
             sugar = nutrients.sugar?.let { Mass.grams((it * servingCount).coerceAtLeast(0.0)) },
             saturatedFat = nutrients.saturatedFat?.let { Mass.grams((it * servingCount).coerceAtLeast(0.0)) },
+            caffeine = nutrients.totalCaffeineMg(servingCount)?.let { Mass.milligrams(it) },
             sodium = nutrients.sodium?.let { Mass.milligrams((it * servingCount).coerceAtLeast(0.0)) },
             metadata = Metadata.manualEntry(
-                clientRecordId = "sustenance:${UUID.randomUUID()}",
+                clientRecordId = "sustenance:$logId",
                 clientRecordVersion = 1L,
             ),
         )
@@ -729,8 +735,8 @@ class HealthConnectManager(internal val context: Context) {
 
     private fun extractNutrients(r: NutritionRecord): FoodNutrients {
         val rawName = r.name ?: context.getString(R.string.unknown_food)
-        val gramsMatch = "\\((\\d+)g\\)".toRegex().find(rawName)
-        val servingSize = gramsMatch?.groupValues?.get(0)?.removeSurrounding("(", ")") ?: "1 serving"
+        val servingMatch = SERVING_SUFFIX.find(rawName)
+        val servingSize = servingMatch?.value?.trim()?.removeSurrounding("(", ")") ?: "1 serving"
 
         return FoodNutrients(
             source = FoodSource.HISTORY,
@@ -743,6 +749,7 @@ class HealthConnectManager(internal val context: Context) {
             fiber = r.dietaryFiber?.inGrams,
             sugar = r.sugar?.inGrams,
             saturatedFat = r.saturatedFat?.inGrams,
+            caffeineMg = r.caffeine?.inMilligrams,
             sodium = r.sodium?.inMilligrams
         )
     }
@@ -1093,7 +1100,7 @@ class HealthConnectManager(internal val context: Context) {
         return out
     }
 
-    /** A food name without the "(123g)" serving suffix [writeNutrition] appends. */
+    /** A food name without the weight or volume suffix [writeNutrition] appends. */
     private fun cleanFoodName(name: String): String = name.replace(SERVING_SUFFIX, "").trim()
 
     private fun recordTime(r: Record): Instant? = when (r) {
@@ -1211,6 +1218,6 @@ class HealthConnectManager(internal val context: Context) {
         /** HC's home screen. The client constant resolves to the right action per API level. */
         fun settingsIntent(): Intent = Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS)
 
-        private val SERVING_SUFFIX = "\\s*\\(\\d+g\\)".toRegex()
+        private val SERVING_SUFFIX = "\\s*\\(\\d+(?:g|ml)\\)".toRegex()
     }
 }

@@ -46,6 +46,20 @@ class FoodPromptsTest {
     }
 
     @Test
+    fun `caffeine is in every response shape and requires a numeric amount`() {
+        assertTrue(FoodPrompts.NUTRIENT_SCHEMA.contains("caffeine_mg"))
+        assertTrue(FoodPrompts.NUTRIENT_RESPONSE_FORMAT.contains("caffeine_mg"))
+        assertTrue(FoodPrompts.ANTHROPIC_JSON_INSTRUCTION.contains("caffeine_mg"))
+        fun parse(fields: String) = FoodPrompts.parseFoodNutrients("{$fields}").getOrThrow().caffeineMg
+        assertEquals(85.5, parse(""""caffeine_mg":85.5"""))
+        assertEquals(0.0, parse(""""caffeine_mg":0"""))
+        for (bad in listOf("null", "-1", "10001", "\"80 mg\"", "\"NaN\"")) {
+            assertEquals(null, parse(""""caffeine_mg":$bad"""))
+        }
+        assertEquals(null, parse(""""food_item":"energy drink""""))
+    }
+
+    @Test
     fun `image prompt includes user context only when provided`() {
         val plain = FoodPrompts.imagePrompt(null)
         assertEquals(plain, FoodPrompts.imagePrompt(FoodDetails(name = "  ").promptContext()))

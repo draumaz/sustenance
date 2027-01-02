@@ -30,8 +30,11 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-feature android:name="android.hardware.camera.any" />
 
-    <!-- Needed so the app can find the Health Connect APK on Android 13 and lower -->
+    <uses-permission android:name="${tabletkaPackage}.permission.LOG_CAFFEINE" />
+
     <queries>
+        <package android:name="${tabletkaPackage}" />
+        <!-- Needed so the app can find the Health Connect APK on Android 13 and lower -->
         <package android:name="com.google.android.apps.healthdata" />
         <intent>
             <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />

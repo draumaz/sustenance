@@ -41,8 +41,9 @@ internal object FoodPrompts {
         Required JSON fields:
         - reasoning: short factual record of item amounts, source basis and scale factors.
         - food_item: concise meal name. Include a brand only when supplied or visible.
-        - serving_size: total edible weight as a string in grams, e.g. "150g". Estimate drink weight from volume and density.
+        - serving_size: total edible weight as a string in grams, e.g. "150g". For drinks, keep a specified portion in ml (e.g. "250ml"). Otherwise estimate drink weight from volume and density.
         - calories (kcal), protein, carbs, fat, fiber, sugar, saturated_fat (grams), sodium (mg): numeric totals without units.
+        - caffeine_mg: total milligrams of caffeine consumed across all items. Check the can or label first, including per-100-ml and per-container amounts. For known caffeinated drinks or foods (coffee, tea, energy drinks, etc.) estimate for the actual portion and explain the estimate. Return 0 for caffeine-free, decaf without a stated amount, or insufficient evidence. Never infer a dose from an ingredient list alone.
         - explanation: array of short plain-text sentences giving the main assumptions, evidence and resulting quantities. Omit directly copied label values. Use [] only for a complete directly copied label.
     """.trimIndent()
 
@@ -112,7 +113,7 @@ internal object FoodPrompts {
         "properties":{
           "reasoning":{"type":"string","description":"Item amounts, nutrition sources and scale factors"},
           "food_item":{"type":"string","description":"Name of the food"},
-          "serving_size":{"type":"string","description":"Serving weight in grams, e.g. '150g'"},
+          "serving_size":{"type":"string","description":"Total serving in grams, e.g. '150g', or ml for a drink with a specified volume"},
           "calories":{"type":"number","description":"kcal"},
           "protein":{"type":"number","description":"grams"},
           "carbs":{"type":"number","description":"total carbohydrates including fiber, in grams"},
@@ -121,9 +122,10 @@ internal object FoodPrompts {
           "sugar":{"type":"number","description":"grams"},
           "saturated_fat":{"type":"number","description":"grams"},
           "sodium":{"type":"number","description":"milligrams"},
+          "caffeine_mg":{"type":"number","description":"Total caffeine in milligrams, 0 if absent or unknown"},
           "explanation":{"type":"array","description":"Brief evidence and quantities for estimated values","items":{"type":"string"}}
         },
-        "required":["reasoning","food_item","serving_size","calories","protein","carbs","fat","fiber","sugar","saturated_fat","sodium","explanation"]}
+        "required":["reasoning","food_item","serving_size","calories","protein","carbs","fat","fiber","sugar","saturated_fat","sodium","caffeine_mg","explanation"]}
     """.trimIndent()
 
     /**
@@ -168,7 +170,7 @@ internal object FoodPrompts {
         "\n\nReply with only one JSON object and nothing else, no markdown fences: " +
             "{\"reasoning\": str, \"food_item\": str, \"serving_size\": str, \"calories\": number, " +
             "\"protein\": number, \"carbs\": number, \"fat\": number, \"fiber\": number, " +
-            "\"sugar\": number, \"saturated_fat\": number, \"sodium\": number, \"explanation\": [str]}."
+            "\"sugar\": number, \"saturated_fat\": number, \"sodium\": number, \"caffeine_mg\": number, \"explanation\": [str]}."
 
     /** Anthropic JSON shape instruction for the day summary. */
     const val ANTHROPIC_SUMMARY_JSON_INSTRUCTION =
@@ -195,6 +197,7 @@ internal object FoodPrompts {
             sugar = json.optDouble("sugar").takeIf { it.isFinite() && it >= 0 },
             saturatedFat = json.optDouble("saturated_fat").takeIf { it.isFinite() && it >= 0 },
             sodium = json.optDouble("sodium").takeIf { it.isFinite() && it >= 0 },
+            caffeineMg = json.optDouble("caffeine_mg").takeIf { it in 0.0..10_000.0 },
             explanation = parseExplanation(json),
         ))
     }

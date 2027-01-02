@@ -412,7 +412,20 @@
     <string name="scan_miss">No match. Try a photo of the nutrition label.</string>
     <string name="scan_offline">Lookup unavailable. You can still scan the label.</string>
     <string name="scan_product_detail">%1$s kcal · %2$s · Open Food Facts</string>
-    <string name="scan_portion">Check the portion in grams before logging.</string>
+    <string name="scan_portion">Check the portion size before logging.</string>
     <string name="scan_review">Review</string>
     <string name="scan_ai_notice">AI can analyze submitted photos and descriptions. Recognized labels and barcode matches skip AI, even if some nutrients are missing.</string>
+
+    <string name="unit_ml">ml</string>
+    <string name="per_serving_ml">Per %d ml</string>
+    <string name="nutrition_caffeine">Caffeine</string>
+    <string name="tabletka_auto">Always log caffeine in Tabletka</string>
+    <string name="tabletka_auto_summary">If Tabletka is installed, send the food name, caffeine amount (including estimates) and time after saving. Turn off to ask each time.</string>
+    <string name="tabletka_prompt">Log caffeine in Tabletka?</string>
+    <string name="tabletka_amount">Tabletka will record %2$s mg of caffeine from %1$s at %3$s.</string>
+    <string name="tabletka_estimate">Tabletka will record an estimated %2$s mg of caffeine from %1$s at %3$s.</string>
+    <string name="tabletka_log">Log caffeine</string>
+    <string name="tabletka_failed">Food saved. Tabletka couldn’t confirm the caffeine dose.</string>
+    <string name="tabletka_notifications_off">Caffeine logged. Android notifications for Tabletka are off.</string>
+    <string name="tabletka_notifications_settings">Settings</string>
 </resources>

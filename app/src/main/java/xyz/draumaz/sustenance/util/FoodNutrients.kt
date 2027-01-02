@@ -24,4 +24,11 @@ data class FoodNutrients(
     val servedModel: String? = null,
     val source: FoodSource = FoodSource.AI,
     val checkPortion: Boolean = false,
-)
+    /** Total in this portion. Unknown and an explicit caffeine-free label are distinct. */
+    val caffeineMg: Double? = null,
+) {
+    fun totalCaffeineMg(servings: Double): Double? =
+        caffeineMg?.times(servings)?.takeIf { it in 0.01..10_000.0 }
+
+    val servingUnit: String get() = if (servingSize.endsWith("ml", ignoreCase = true)) "ml" else "g"
+}

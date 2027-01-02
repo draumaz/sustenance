@@ -3,22 +3,23 @@ package xyz.draumaz.sustenance.scan
 import xyz.draumaz.sustenance.util.FoodDetails
 import xyz.draumaz.sustenance.util.FoodNutrients
 
-/** All amounts refer to the same serving. Sodium is in mg, other masses in grams. */
+/** All amounts refer to the same serving. Sodium and caffeine are in mg, other masses in grams. */
 internal data class ScannedFood(
-    val grams: Double,
+    /** The numeric serving in food.servingUnit, never a conversion between g and ml. */
+    val quantity: Double,
     val food: FoodNutrients,
     val fields: FoodDetails = FoodDetails(),
 ) {
     fun valid(): Boolean {
-        if (grams !in 1.0..10000.0) return false
+        if (quantity !in 1.0..10000.0) return false
         with(food) {
-            if (calories !in 0.0..(grams * 9.5 + 10)) return false
-            if (listOf(protein, carbs, fat).any { it !in 0.0..(grams + 1) }) return false
-            if (protein + fat + carbs > grams + 3) return false
+            if (calories !in 0.0..(quantity * 9.5 + 10)) return false
+            if (listOf(protein, carbs, fat).any { it !in 0.0..(quantity + 1) }) return false
+            if (protein + fat + carbs > quantity + 3) return false
             if (saturatedFat != null && saturatedFat !in 0.0..(fat + 1)) return false
             if (listOfNotNull(sugar, fiber).any { it !in 0.0..(carbs + 1) }) return false
             if ((sugar ?: 0.0) + (fiber ?: 0.0) > carbs + 1) return false
-            if (sodium != null && sodium !in 0.0..(grams * 1000)) return false
+            if (sodium != null && sodium !in 0.0..(quantity * 1000)) return false
             // Allow label rounding, fiber and sugar alcohols, but reject obvious digit shifts.
             val minimum = protein * 4 + fat * 9 + (sugar ?: 0.0) * 4
             if (calories + 20 < minimum * 0.8 || calories > (protein * 4 + carbs * 4 + fat * 9) * 1.35 + 20) return false
@@ -28,34 +29,37 @@ internal data class ScannedFood(
 
     fun portion(amount: String): Double? {
         val text = amount.trim().lowercase().replace(',', '.')
-        if (text.isEmpty()) return grams
-        if (text in listOf("half", "1/2", "½")) return grams / 2
-        val match = Regex("""(\d+(?:\.\d+)?)\s*(g|grams?|oz|servings?)""").matchEntire(text) ?: return null
+        if (text.isEmpty()) return quantity
+        if (text in listOf("half", "1/2", "½")) return quantity / 2
+        val match = Regex("""(\d+(?:\.\d+)?)\s*(g|grams?|ml|oz|servings?)""").matchEntire(text) ?: return null
         val n = match.groupValues[1].toDoubleOrNull() ?: return null
         return when {
+            match.groupValues[2].startsWith("serving") -> quantity * n
+            food.servingUnit == "ml" -> if (match.groupValues[2] == "ml") n else return null
+            match.groupValues[2] == "ml" -> return null
             match.groupValues[2] == "oz" -> n * 28.349523125
-            match.groupValues[2].startsWith("serving") -> grams * n
             else -> n
         }.takeIf { it in 1.0..10000.0 }
     }
 
-    fun scaledTo(weight: Double): ScannedFood {
-        val ratio = weight / grams
-        return copy(grams = weight, food = food.copy(
-            servingSize = "${weight}g", calories = food.calories * ratio,
+    fun scaledTo(amount: Double): ScannedFood {
+        val ratio = amount / quantity
+        return copy(quantity = amount, food = food.copy(
+            servingSize = "$amount${food.servingUnit}", calories = food.calories * ratio,
             protein = food.protein * ratio, carbs = food.carbs * ratio, fat = food.fat * ratio,
+            caffeineMg = food.caffeineMg?.times(ratio),
             sugar = food.sugar?.times(ratio), fiber = food.fiber?.times(ratio),
             saturatedFat = food.saturatedFat?.times(ratio), sodium = food.sodium?.times(ratio),
         ))
     }
 
     fun withDetails(details: FoodDetails): ScannedFood {
-        val weight = portion(details.portion)
+        val amount = portion(details.portion)
         val name = listOf(details.brand.trim(), details.name.trim()).filter { it.isNotEmpty() }.joinToString(" ")
-        val base = scaledTo(weight ?: grams)
+        val base = scaledTo(amount ?: quantity)
         return base.copy(food = base.food.copy(
             foodItem = name.ifEmpty { food.foodItem },
-            checkPortion = weight == null,
+            checkPortion = amount == null,
         ))
     }
 }
@@ -98,7 +102,7 @@ internal data class ScanEdits(
     fun display(scan: ScannedFood?): FoodDetails = FoodDetails(
         name = name ?: scan?.fields?.name.orEmpty(),
         brand = brand ?: scan?.fields?.brand.orEmpty(),
-        portion = portion ?: scan?.food?.servingSize?.replace(".0g", "g").orEmpty(),
+        portion = portion ?: scan?.food?.servingSize?.replace(".0g", "g")?.replace(".0ml", "ml").orEmpty(),
         notes = notes ?: scan?.fields?.notes.orEmpty(),
     )
 

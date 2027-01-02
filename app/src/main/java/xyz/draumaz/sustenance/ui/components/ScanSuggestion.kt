@@ -242,7 +242,7 @@ internal fun ScanSuggestion(
                             Text(food.foodItem, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.titleSmall)
                             Text(stringResource(R.string.scan_product_detail, food.calories.roundToInt().toString(),
-                                food.servingSize.replace(".0g", "g")),
+                                food.servingSize.replace(".0g", "g").replace(".0ml", "ml")),
                                 style = MaterialTheme.typography.bodySmall)
                         }
                         else -> Text(stringResource(when (current) {

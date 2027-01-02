@@ -49,6 +49,7 @@ android {
 
     buildTypes {
         release {
+            manifestPlaceholders["tabletkaPackage"] = "xyz.draumaz.tabletka"
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -58,6 +59,7 @@ android {
             if (hasSigning) signingConfig = signingConfigs.getByName("release")
         }
         debug {
+            manifestPlaceholders["tabletkaPackage"] = "xyz.draumaz.tabletka.debug"
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
         }

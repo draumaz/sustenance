@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +83,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+import java.util.UUID
 import java.time.Instant
 import androidx.health.connect.client.PermissionController
 import androidx.activity.compose.PredictiveBackHandler
@@ -108,6 +110,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import xyz.draumaz.sustenance.R
 import xyz.draumaz.sustenance.data.BingeCheckMode
+import xyz.draumaz.sustenance.data.CaffeineLog
 import xyz.draumaz.sustenance.data.GoalsRepository
 import xyz.draumaz.sustenance.data.HealthConnectManager
 import xyz.draumaz.sustenance.data.Metric
@@ -376,6 +379,8 @@ private fun MainNav(
     val currentContext = LocalContext.current
     val appContext = currentContext.applicationContext
     val scope = rememberCoroutineScope()
+    val caffeine: CaffeineViewModel = viewModel(factory = CaffeineViewModel.factory(appContext, settingsRepo))
+    var savingFood by remember { mutableStateOf(false) }
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
@@ -565,11 +570,14 @@ private fun MainNav(
             pendingNutrients = null
             return
         }
+        if (savingFood) return
+        savingFood = true
+        val logId = UUID.randomUUID()
         try {
             // Never rely on a stale dashboard total or a review opened before a sync.
             val meal = MealEnergy(timestamp, (nutrients.calories * servingCount).coerceAtLeast(0.0))
             val result = calorieFasting.logIfAllowed(meal) {
-                manager.writeNutrition(nutrients, servingCount, timestamp)
+                manager.writeNutrition(nutrients, servingCount, timestamp, logId)
             }
             if (result != CalorieFast.Open) {
                 blockedByFasting(result)
@@ -586,7 +594,12 @@ private fun MainNav(
             reportHealthWriteFailure(
                 currentContext, e, R.string.failed_to_log_food, onManagePermissions
             )
+            return
+        } finally {
+            savingFood = false
         }
+        // Keep the two writes independent. Tabletka failures must never invite a second food log.
+        CaffeineLog.from(logId, nutrients, servingCount, timestamp)?.let(caffeine::foodSaved)
     }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
@@ -800,6 +813,7 @@ private fun MainNav(
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
+            snackbarHost = { SnackbarHost(caffeine.messages) },
             modifier = Modifier
                 .fillMaxSize()
                 .nestedScroll(nestedScrollConnection),
@@ -1321,6 +1335,8 @@ private fun MainNav(
                             val priorLogs = if (mode != BingeCheckMode.OFF) {
                                 manager.countLogsOf(nuts.foodItem, timestamp, BINGE_CHECK_WINDOW)
                             } else 0
+                            // The review might have been dismissed or saved while HC counted.
+                            if (pendingNutrients !== nutrients || bingeCheck != null || savingFood) return@launch
                             if (priorLogs > 0) {
                                 if (mode == BingeCheckMode.STRICT) {
                                     showBingeStrictToast()
@@ -1334,6 +1350,8 @@ private fun MainNav(
                     }
                 )
             }
+
+            caffeine.pending?.let { CaffeinePrompt(it, caffeine::respond) }
 
             bingeCheck?.let { check ->
                 BingeCheckDialog(

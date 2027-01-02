@@ -360,6 +360,11 @@ class SettingsViewModel(
         viewModelScope.launch { repository.setBarcodeLookup(enabled) }
     }
 
+    val autoLogCaffeine = repository.autoLogCaffeine.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    fun setAutoLogCaffeine(enabled: Boolean) {
+        viewModelScope.launch { repository.setAutoLogCaffeine(enabled) }
+    }
+
     val alwaysBatch = repository.alwaysBatch.stateIn(viewModelScope, SharingStarted.Eagerly, true)
     val gramIncrementEnabled = repository.gramIncrementEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val gramIncrement = repository.gramIncrement.stateIn(viewModelScope, SharingStarted.Eagerly, null)

@@ -119,7 +119,7 @@ fun FoodReviewDialog(
     val view = LocalView.current
     var foodItem by remember { mutableStateOf(nutrients.foodItem) }
     // Extract only the numeric part for the editable state. Favor numbers followed by "g".
-    var servingSize by remember(nutrients) {
+    val servingSize by remember(nutrients) {
         val s = nutrients.servingSize
         val gMatch = "(\\d+(?:[.,]\\d+)?)\\s*g".toRegex(RegexOption.IGNORE_CASE).find(s)
         val result = gMatch?.groupValues?.get(1) ?: "(\\d+(?:[.,]\\d+)?)".toRegex().find(s)?.groupValues?.get(1) ?: s
@@ -130,15 +130,16 @@ fun FoodReviewDialog(
     var selectedTime by remember { mutableStateOf(now.toLocalTime()) }
     var showTimePicker by remember { mutableStateOf(value = false) }
 
-    val baseGrams = remember(servingSize) {
+    val baseQuantity = remember(servingSize) {
         servingSize.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 } ?: 100.0
     }
 
     fun safeParse(s: String): Double? = s.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
-    var currentGrams by remember(nutrients) { mutableDoubleStateOf(baseGrams) }
-    // Without a custom step, +/− move by whole servings (28g → 56g → 84g), so − walks back to 0.
-    val stepGrams = gramIncrement?.takeIf { gramIncrementEnabled }?.toDouble() ?: baseGrams
-    var quantityText by remember(nutrients) { mutableStateOf(formatNutrient(currentGrams)) }
+    var currentQuantity by remember(nutrients) { mutableDoubleStateOf(baseQuantity) }
+    // Use whole servings for liquids. A custom gram increment only applies to weighed food.
+    val inMl = nutrients.servingUnit == "ml"
+    val stepQuantity = gramIncrement?.takeIf { gramIncrementEnabled && !inMl }?.toDouble() ?: baseQuantity
+    var quantityText by remember(nutrients) { mutableStateOf(formatNutrient(currentQuantity)) }
 
     val calBase = remember(nutrients) { mutableStateOf<Double?>(nutrients.calories) }
     val protBase = remember(nutrients) { mutableStateOf<Double?>(nutrients.protein) }
@@ -147,6 +148,7 @@ fun FoodReviewDialog(
     val satFatBase = remember(nutrients) { mutableStateOf<Double?>(nutrients.saturatedFat) }
     val fiberBase = remember(nutrients) { mutableStateOf<Double?>(nutrients.fiber) }
     val sugarBase = remember(nutrients) { mutableStateOf<Double?>(nutrients.sugar) }
+    val caffeineBase = remember(nutrients) { mutableStateOf(nutrients.caffeineMg) }
     val sodiumBase = remember(nutrients) { mutableStateOf<Double?>(nutrients.sodium) }
 
     var cal by remember(nutrients) { mutableStateOf(formatNutrient(nutrients.calories)) }
@@ -156,6 +158,7 @@ fun FoodReviewDialog(
     var satFat by remember(nutrients) { mutableStateOf(formatNutrient(nutrients.saturatedFat)) }
     var fiber by remember(nutrients) { mutableStateOf(formatNutrient(nutrients.fiber)) }
     var sugar by remember(nutrients) { mutableStateOf(formatNutrient(nutrients.sugar)) }
+    var caffeine by remember(nutrients) { mutableStateOf(formatNutrient(nutrients.caffeineMg)) }
     var sodium by remember(nutrients) { mutableStateOf(formatNutrient(nutrients.sodium)) }
 
     var showConfirmationDialog by remember { mutableStateOf(false) }
@@ -163,7 +166,7 @@ fun FoodReviewDialog(
 
     val currentNutrients = nutrients.copy(
         foodItem = foodItem,
-        servingSize = "${currentGrams.roundToInt()}g",
+        servingSize = "${currentQuantity.roundToInt()}${nutrients.servingUnit}",
         calories = safeParse(cal) ?: 0.0,
         protein = safeParse(prot) ?: 0.0,
         carbs = safeParse(carb) ?: 0.0,
@@ -171,6 +174,7 @@ fun FoodReviewDialog(
         saturatedFat = safeParse(satFat),
         fiber = safeParse(fiber),
         sugar = safeParse(sugar),
+        caffeineMg = safeParse(caffeine),
         sodium = safeParse(sodium)
     )
 
@@ -178,9 +182,9 @@ fun FoodReviewDialog(
         Metric.judgeFoodItem(currentNutrients, currentTotals, goals, netCarbs)
     }
 
-    fun scaleNutrients(newGrams: Double) {
-        if (baseGrams <= 0) return
-        val ratio = newGrams / baseGrams
+    fun scaleNutrients(newQuantity: Double) {
+        if (baseQuantity <= 0) return
+        val ratio = newQuantity / baseQuantity
         val s = { base: Double? -> formatNutrient(base?.times(ratio)) }
         cal = s(calBase.value)
         prot = s(protBase.value)
@@ -189,14 +193,15 @@ fun FoodReviewDialog(
         satFat = s(satFatBase.value)
         fiber = s(fiberBase.value)
         sugar = s(sugarBase.value)
+        caffeine = s(caffeineBase.value)
         sodium = s(sodiumBase.value)
     }
 
-    // Keep quantityText in sync when currentGrams is changed via buttons, but don't stomp on decimal typing.
-    LaunchedEffect(currentGrams) {
+    // Keep quantityText in sync when currentQuantity is changed via buttons, but don't stomp on decimal typing.
+    LaunchedEffect(currentQuantity) {
         val currentTextNum = quantityText.replace(',', '.').toDoubleOrNull()
-        if (currentTextNum != currentGrams) {
-            quantityText = formatNutrient(currentGrams)
+        if (currentTextNum != currentQuantity) {
+            quantityText = formatNutrient(currentQuantity)
         }
     }
 
@@ -214,7 +219,7 @@ fun FoodReviewDialog(
     // spreads them into columns so the label keeps a readable width instead of stretching.
     val titleField: @Composable (TextStyle, TextAlign, Modifier) -> Unit = { style, align, modifier ->
         BasicTextField(
-            value = foodItem.replace("\\s*\\(\\d+g\\)".toRegex(), "").trim(),
+            value = foodItem.replace("\\s*\\(\\d+(?:g|ml)\\)".toRegex(), "").trim(),
             onValueChange = { foodItem = it },
             textStyle = style.copy(
                 fontWeight = FontWeight.Bold,
@@ -279,12 +284,12 @@ fun FoodReviewDialog(
                             .repeatingClickable(
                                 interactionSource = minusInteractionSource,
                                 onAdjust = { multiplier ->
-                                    if (currentGrams > 0.0) {
+                                    if (currentQuantity > 0.0) {
                                         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                        val step = stepGrams * multiplier
-                                        val next = (currentGrams - step).coerceAtLeast(0.0)
+                                        val step = stepQuantity * multiplier
+                                        val next = (currentQuantity - step).coerceAtLeast(0.0)
                                         scaleNutrients(next)
-                                        currentGrams = next
+                                        currentQuantity = next
                                     }
                                 }
                             )
@@ -300,7 +305,7 @@ fun FoodReviewDialog(
                                 val num = sanitized.toDoubleOrNull()
                                 if (num != null && num >= 0) {
                                     scaleNutrients(num)
-                                    currentGrams = num
+                                    currentQuantity = num
                                 }
                                 quantityText = newValue
                             },
@@ -314,7 +319,7 @@ fun FoodReviewDialog(
                             modifier = Modifier.fillMaxWidth()
                         )
                         Text(
-                            text = stringResource(R.string.grams_label),
+                            text = stringResource(if (inMl) R.string.unit_ml else R.string.grams_label),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -335,10 +340,10 @@ fun FoodReviewDialog(
                                 interactionSource = plusInteractionSource,
                                 onAdjust = { multiplier ->
                                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                    val step = stepGrams * multiplier
-                                    val next = currentGrams + step
+                                    val step = stepQuantity * multiplier
+                                    val next = currentQuantity + step
                                     scaleNutrients(next)
-                                    currentGrams = next
+                                    currentQuantity = next
                                 }
                             )
                     ) {
@@ -372,7 +377,7 @@ fun FoodReviewDialog(
 
     // Nutrition Facts Label
     val label: @Composable () -> Unit = {
-        val ratio = if (baseGrams > 0) currentGrams / baseGrams else 1.0
+        val ratio = if (baseQuantity > 0) currentQuantity / baseQuantity else 1.0
         val updateBase = { base: MutableState<Double?>, newValue: String ->
             base.value = safeParse(newValue)?.let { if (ratio > 0) it / ratio else it }
         }
@@ -387,11 +392,14 @@ fun FoodReviewDialog(
         }
         Text(source, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         if (nutrients.checkPortion) Text(stringResource(R.string.scan_portion), style = MaterialTheme.typography.bodySmall)
-        if (listOf(fiber, sugar, sodium, satFat).any { it.isBlank() }) {
+        val scanned = nutrients.source == FoodSource.LABEL || nutrients.source == FoodSource.OPEN_FOOD_FACTS
+        val showCaffeine = scanned || (nutrients.caffeineMg ?: 0.0) > 0
+        if (listOf(fiber, sugar, sodium, satFat).any { it.isBlank() } || (showCaffeine && caffeine.isBlank())) {
             Text(stringResource(R.string.scan_missing), style = MaterialTheme.typography.bodySmall)
         }
         NutritionFactsLabel(
-            currentGrams = currentGrams,
+            inMl = inMl,
+            currentQuantity = currentQuantity,
             cal = cal,
             onCalChange = { s -> cal = s; updateBase(calBase, s) },
             fat = fat,
@@ -412,6 +420,8 @@ fun FoodReviewDialog(
             prot = prot,
             onProtChange = { s -> prot = s; updateBase(protBase, s) },
             protPercentage = formatTargetPercentage(safeParse(prot) ?: 0.0, getGoal(Metric.PROTEIN)),
+            caffeine = caffeine.takeIf { showCaffeine },
+            onCaffeineChange = { s -> caffeine = s; updateBase(caffeineBase, s) },
             sodium = sodium,
             onSodiumChange = { s -> sodium = s; updateBase(sodiumBase, s) },
             sodiumPercentage = formatTargetPercentage(safeParse(sodium), getGoal(Metric.SODIUM)),
@@ -421,8 +431,9 @@ fun FoodReviewDialog(
 
     val logButton: @Composable (Modifier) -> Unit = { modifier ->
         Button(
-            enabled = foodItem.isNotBlank() && currentGrams > 0 &&
+            enabled = foodItem.isNotBlank() && currentQuantity > 0 &&
                 listOf(cal, prot, carb, fat).all { safeParse(it) != null } &&
+                (caffeine.isBlank() || safeParse(caffeine)?.let { it <= 10_000 } == true) &&
                 listOf(fiber, sugar, satFat, sodium).all { it.isBlank() || safeParse(it) != null },
             onClick = onLogClick,
             modifier = modifier,
@@ -699,7 +710,8 @@ private fun ExplanationPoints(points: List<String>) {
 
 @Composable
 private fun NutritionFactsLabel(
-    currentGrams: Double,
+    inMl: Boolean,
+    currentQuantity: Double,
     cal: String,
     onCalChange: (String) -> Unit,
     fat: String,
@@ -720,6 +732,8 @@ private fun NutritionFactsLabel(
     prot: String,
     onProtChange: (String) -> Unit,
     protPercentage: String?,
+    caffeine: String?,
+    onCaffeineChange: (String) -> Unit,
     sodium: String,
     onSodiumChange: (String) -> Unit,
     sodiumPercentage: String?,
@@ -749,7 +763,7 @@ private fun NutritionFactsLabel(
                     color = contentColor
                 )
                 Text(
-                    text = stringResource(R.string.per_serving, currentGrams.roundToInt()),
+                    text = stringResource(if (inMl) R.string.per_serving_ml else R.string.per_serving, currentQuantity.roundToInt()),
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
@@ -836,6 +850,19 @@ private fun NutritionFactsLabel(
             )
 
             HorizontalDivider(thickness = 1.dp, color = contentColor)
+
+            if (caffeine != null) {
+                NutritionFactsRow(
+                    label = stringResource(R.string.nutrition_caffeine),
+                    value = caffeine,
+                    onValueChange = onCaffeineChange,
+                    unit = stringResource(R.string.unit_mg),
+                    percentage = null,
+                    isBold = true,
+                    color = contentColor
+                )
+                HorizontalDivider(thickness = 1.dp, color = contentColor)
+            }
 
             // Carbohydrate Section
             NutritionFactsRow(

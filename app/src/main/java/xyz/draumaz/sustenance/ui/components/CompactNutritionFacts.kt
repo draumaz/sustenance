@@ -40,7 +40,8 @@ internal fun CompactNutritionFacts(
     val ink = MaterialTheme.colorScheme.onSurface
     val haptic = LocalHapticFeedback.current
     val grams = stringResource(R.string.unit_g)
-    val portion = food.servingSize.removeSuffix("g").removeSuffix(".0")
+    val unit = if (food.servingUnit == "ml") stringResource(R.string.unit_ml) else grams
+    val portion = food.servingSize.removeSuffix(food.servingUnit).removeSuffix(".0")
     Surface(
         modifier = Modifier.onGloballyPositioned {
             onBounds(Rect(it.positionOnScreen(), it.size.toSize()))
@@ -54,7 +55,7 @@ internal fun CompactNutritionFacts(
             Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.nutrition_facts), Modifier.weight(1f),
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black)
-                Text("$portion $grams", style = MaterialTheme.typography.labelLarge)
+                Text("$portion $unit", style = MaterialTheme.typography.labelLarge)
                 IconButton(onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.KeyboardTap)
                     onDismiss()

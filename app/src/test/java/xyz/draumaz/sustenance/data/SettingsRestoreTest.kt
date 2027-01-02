@@ -17,6 +17,20 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class, sdk = [35])
 class SettingsRestoreTest {
     @Test
+    fun `Tabletka consent defaults to ask and stays on this device`() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val settings = SettingsRepository(app)
+        assertFalse(settings.autoLogCaffeine.first())
+        settings.applySyncedSettings(JSONObject().put("auto_log_caffeine", true), 1L, initialPull = true)
+        assertFalse(settings.autoLogCaffeine.first())
+        settings.setAutoLogCaffeine(true)
+        assertTrue(SettingsRepository(app).autoLogCaffeine.first())
+        assertFalse(settings.syncableSettingsSnapshot().first.has("auto_log_caffeine"))
+        settings.setAutoLogCaffeine(false)
+        assertFalse(settings.autoLogCaffeine.first())
+    }
+
+    @Test
     fun `fasting switch preserves manual limit and restores old and automatic settings`() = runBlocking {
         val settings = SettingsRepository(RuntimeEnvironment.getApplication())
         val initial = JSONObject().put("calorie_fast_kcal", 0).put("fasting_goal_hours", 16)

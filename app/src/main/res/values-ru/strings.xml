@@ -416,7 +416,20 @@
     <string name="scan_miss">Товар не найден. Снимите таблицу пищевой ценности.</string>
     <string name="scan_offline">Поиск недоступен. Можно отсканировать этикетку.</string>
     <string name="scan_product_detail">%1$s ккал · %2$s · Open Food Facts</string>
-    <string name="scan_portion">Проверьте массу порции в граммах перед записью.</string>
+    <string name="scan_portion">Проверьте размер порции перед записью.</string>
     <string name="scan_review">Проверить</string>
     <string name="scan_ai_notice">ИИ может анализировать отправленные фото и описания. Если этикетка распознана или продукт найден по штрихкоду, ИИ не используется, даже если данных не хватает.</string>
+
+    <string name="unit_ml">мл</string>
+    <string name="per_serving_ml">На %d мл</string>
+    <string name="nutrition_caffeine">Кофеин</string>
+    <string name="tabletka_auto">Всегда записывать кофеин в Tabletka</string>
+    <string name="tabletka_auto_summary">Если Tabletka установлена, после сохранения еды отправлять её название, количество кофеина (включая оценки) и время. Отключите, чтобы каждый раз получать запрос.</string>
+    <string name="tabletka_prompt">Записать кофеин в Tabletka?</string>
+    <string name="tabletka_amount">Tabletka запишет %2$s мг кофеина из «%1$s» на %3$s.</string>
+    <string name="tabletka_estimate">Tabletka запишет примерно %2$s мг кофеина из «%1$s» на %3$s.</string>
+    <string name="tabletka_log">Записать кофеин</string>
+    <string name="tabletka_failed">Еда сохранена. Tabletka не подтвердила запись кофеина.</string>
+    <string name="tabletka_notifications_off">Кофеин записан. Уведомления Tabletka отключены в Android.</string>
+    <string name="tabletka_notifications_settings">Настройки</string>
 </resources>
