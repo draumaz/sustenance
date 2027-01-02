@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <instrumentation
+        android:name="xyz.draumaz.sustenance.CaffeineUpdateCheck"
+        android:targetPackage="xyz.draumaz.sustenance.debug" />
+</manifest>

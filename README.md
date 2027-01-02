@@ -77,7 +77,7 @@ When a compatible Tabletka build is installed, saving a food with caffeine in He
 
 Turn on **Settings → Logging → Always log caffeine in Tabletka** to skip the prompt. This choice stays on this device. Tabletka confirms each saved dose with a short notification when allowed. A later edit or deletion in either app leaves the other journal unchanged.
 
-Both apps need the same signing certificate and build type. When sideloading, install Tabletka first, then Sustenance in a separate step. A joint update can leave Android’s caffeine permission ungranted. Reinstalling the same signed Sustenance APK in place with `adb install -r` restores the permission without clearing data.
+Both apps need the same signing certificate and build type. You can update them together or in either order. If a previous update interrupted caffeine logging, update Tabletka alone. Your existing Sustenance installation and sharing preference can stay in place.
 
 ## AI summaries in Insights
 
@@ -131,6 +131,18 @@ Sign out and back in for USB group membership. Enable USB debugging and authoriz
 ```
 
 Use the device IDs printed by `--check`. With only one device attached, you can omit the ID. To update an existing signed release, securely transfer the original signing key and configure [keystore.properties](keystore.properties.template) locally. Keep the key and passwords out of Git.
+
+### Test simultaneous updates with Tabletka
+
+Use a test emulator and build the two debug apps with the same key. The script updates both apps together in each order and adds two sample doses to Tabletka’s debug journal. It verifies that imports work without the old permission grant and that Tabletka rejects duplicates and requests from the ADB shell.
+
+```bash
+(cd ../tabletka && ./gradlew :app:assembleDebug)
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+./scripts/check-tabletka-updates.sh emulator-5554
+```
+
+Replace `emulator-5554` with the emulator’s ID. If Tabletka is elsewhere, pass the path to its debug APK as the second argument to the script.
 
 ## Credits
 
