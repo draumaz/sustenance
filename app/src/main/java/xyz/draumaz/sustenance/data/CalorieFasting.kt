@@ -24,6 +24,7 @@ data class CalorieFastRule(
     val hours: Float,
     val enabled: Boolean = kcal > 0,
     val balanceGoal: Float = 0f,
+    val fastBreakingCalories: Int = 0,
 ) {
     val automatic get() = enabled && kcal == 0 && balanceGoal != 0f
     val configured get() = enabled && (kcal > 0 || automatic) && !duration.isZero
@@ -72,32 +73,44 @@ class CalorieFasting(
         val instant = now()
         val localZone = zone()
         return try {
-            // Include the entire first possible day, even when its earlier meals are
-            // outside the duration. Midnight resets the sum, never an active fast.
-            val firstDay = instant.minus(rule.duration).atZone(localZone).toLocalDate()
             val localNow = instant.atZone(localZone).toLocalDateTime()
             val today = localNow.toLocalDate()
             val logDay = pending?.time?.atZone(localZone)?.toLocalDate() ?: today
-            val startDay = minOf(firstDay, logDay)
-            val from = startDay.atStartOfDay(localZone).toInstant()
+            // A meal can restart an overnight fast whose original cutoff is now more
+            // than one goal ago. Use the same history window as the regular timer.
+            val history = maxOf(rule.duration, Duration.ofDays(30))
+            val firstDay = minOf(instant.minus(history).atZone(localZone).toLocalDate(), logDay)
+            val from = firstDay.atStartOfDay(localZone).toInstant()
+            val logEnd = logDay.plusDays(1).atStartOfDay(localZone).toInstant()
+            val meals = readMeals(from, maxOf(instant.plusMillis(1), logEnd))
+                .filter { it.time >= from && it.kcal.isFinite() && it.kcal > 0 }
+                .sortedBy { it.time }
+
+            // Walk back only through uninterrupted qualifying meals. Earlier days
+            // cannot affect this fast, so avoid aggregating their burn data.
+            var earliest = instant.minus(rule.duration)
+            for (meal in meals.asReversed()) {
+                if (meal.time <= earliest) break
+                if (meal.time <= instant && meal.kcal >= rule.fastBreakingCalories) {
+                    earliest = meal.time.minus(rule.duration)
+                }
+            }
+            val startDay = maxOf(firstDay, minOf(earliest.atZone(localZone).toLocalDate(), logDay))
             val burns = if (rule.automatic) readBurn(startDay, localNow) else emptyMap()
             // Re-evaluate each day's crossing against its own burn, so today's
             // activity can reopen logging without changing yesterday's cutoff.
             fun limitFor(date: LocalDate): Int? = if (!rule.automatic) rule.kcal else
                 burns[date]?.let { (it - rule.balanceGoal).coerceAtLeast(0.0).roundToInt() }
             val todayLimit = limitFor(today)
-            // Reserve calories for entries timed later today without starting their fast early.
-            val end = instant.plusMillis(1)
-            val logEnd = logDay.plusDays(1).atStartOfDay(localZone).toInstant()
-            val meals = readMeals(from, maxOf(end, logEnd))
             var logged = 0.0
             var day = startDay
             var crossed = false
             var total = 0.0
-            var result: CalorieFast = CalorieFast.Open
-            for (meal in meals.sortedBy { it.time }) {
-                if (meal.time < from || !meal.kcal.isFinite() || meal.kcal <= 0) continue
+            var fast: CalorieFast.Active? = null
+            for (meal in meals) {
                 val date = meal.time.atZone(localZone).toLocalDate()
+                if (date < startDay) continue
+                // Reserve calories for future entries without starting their fast early.
                 if (date == logDay) logged += meal.kcal
                 if (meal.time > instant) continue
                 if (date != day) {
@@ -105,18 +118,20 @@ class CalorieFasting(
                     total = 0.0
                     crossed = false
                 }
-                if (crossed) continue
-                val limit = limitFor(date) ?: continue
                 total += meal.kcal
-                if (total >= limit) {
-                    crossed = true
-                    val until = meal.time.plus(rule.duration)
-                    if (until > instant) result = CalorieFast.Active(meal.time, until)
+                val crossing = !crossed && limitFor(date)?.let { total >= it } == true
+                if (crossing) crossed = true
+                // Test against the meal's time, even if the original fast has expired
+                // by now. A synced or backdated meal can move both ends of the fast.
+                val duringFast = fast?.let { meal.time < it.until } == true
+                val startsFast = if (duringFast) meal.kcal >= rule.fastBreakingCalories else crossing
+                if (startsFast) {
+                    fast = CalorieFast.Active(meal.time, meal.time.plus(rule.duration))
                 }
             }
             val logLimit = limitFor(logDay)
             val status = when {
-                result is CalorieFast.Active -> result
+                fast != null && fast.until > instant -> fast
                 todayLimit == null || (pending != null && logLimit == null) -> CalorieFast.Unavailable
                 // Once the fast has run its course, logging reopens as usual.
                 day == logDay && crossed -> CalorieFast.Open

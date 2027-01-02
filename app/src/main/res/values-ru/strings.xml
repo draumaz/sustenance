@@ -147,7 +147,7 @@
     <string name="show_last_log_timer">Таймер голодания</string>
     <string name="show_last_log_timer_summary">Показывать, сколько времени прошло с последнего приёма пищи</string>
     <string name="fast_breaking_calories">Калории для прерывания голодания</string>
-    <string name="fast_breaking_calories_summary">Приёмы пищи меньше этого значения не прерывают голодание</string>
+    <string name="fast_breaking_calories_summary">Еда ниже этого порога не перезапускает таймер. Если порог достигнут во время голодания, время разблокировки тоже сдвигается.</string>
     <string name="calorie_fast">Интервальное голодание</string>
     <string name="calorie_fast_summary">Приостанавливать запись еды при достижении лимита калорий и не разрешать порции сверх лимита.</string>
     <string name="calorie_fast_limit">Лимит калорий</string>

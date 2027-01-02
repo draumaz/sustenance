@@ -217,7 +217,12 @@ class SettingsRepository(private val context: Context) {
     }
 
     val calorieFastRule = context.settingsDataStore.data.map { prefs ->
-        CalorieFastRule(prefs[calorieFastKcalKey] ?: 0, prefs.fastHours(), prefs.calorieFastEnabled())
+        CalorieFastRule(
+            kcal = prefs[calorieFastKcalKey] ?: 0,
+            hours = prefs.fastHours(),
+            enabled = prefs.calorieFastEnabled(),
+            fastBreakingCalories = prefs[fastBreakingCaloriesKey] ?: 0,
+        )
     }
 
     suspend fun setCalorieFastKcal(kcal: Int) {

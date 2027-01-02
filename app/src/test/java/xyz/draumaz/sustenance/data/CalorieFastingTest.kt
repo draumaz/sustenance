@@ -57,6 +57,9 @@ class CalorieFastingTest {
         now = trigger.plusSeconds(8 * 3600)
         assertEquals(0, gate.snapshot.first().remainingKcal)
         now = trigger.plusSeconds(16 * 3600)
+        assertEquals(0, gate.snapshot.first().remainingKcal)
+        // The later portion became a qualifying meal one minute after the cutoff.
+        now = now.plusSeconds(60)
         assertEquals(1800, gate.snapshot.first().remainingKcal)
         rules.value = rules.value.copy(enabled = false)
         assertEquals(null, gate.snapshot.first().remainingKcal)
@@ -182,16 +185,58 @@ class CalorieFastingTest {
         assertEquals(CalorieFast.Active(now, now.plusSeconds(16 * 3600)), gate().status.first())
     }
 
-    @Test fun `first crossing wins regardless of input order and expires once per day`() = runBlocking {
-        rules.value = CalorieFastRule(1800, 1.5f)
-        meals += MealEnergy(trigger.plusSeconds(1200), 800.0)
+    @Test fun `latest qualifying meal restarts the timer and lock but a completed fast stays open`() = runBlocking {
+        rules.value = CalorieFastRule(1800, 1.5f, fastBreakingCalories = 100)
+        val later = trigger.plusSeconds(1200)
+        val unlock = later.plusSeconds(5400)
+        meals += MealEnergy(later, 100.0)
         meals += MealEnergy(trigger, 800.0)
         meals += MealEnergy(trigger.minusSeconds(7200), 1000.0)
-        now = trigger.plusSeconds(1200)
+        meals += MealEnergy(later.plusSeconds(60), 99.9)
+        meals += MealEnergy(later.plusSeconds(120), 0.0)
+        meals += MealEnergy(unlock, 2000.0)
+        now = trigger
         assertEquals(CalorieFast.Active(trigger, trigger.plusSeconds(5400)), gate().status.first())
+        now = later.plusSeconds(180)
+        val restarted = CalorieFast.Active(later, unlock)
+        assertEquals(restarted, gate().status.first())
         now = trigger.plusSeconds(5400)
+        assertEquals(restarted, gate().logIfAllowed(MealEnergy(now, 10.0)) { error("unlocked early") })
+        now = unlock
         assertEquals(CalorieFast.Open, gate().status.first())
-        meals += MealEnergy(now, 2000.0)
+    }
+
+    @Test fun `automatic cutoff follows the later meal even after the original unlock`() = runBlocking {
+        rules.value = CalorieFastRule(0, 16f, enabled = true, balanceGoal = 300f, fastBreakingCalories = 50)
+        burns[today] = 1800.0
+        val midnight = today.atStartOfDay(zone).toInstant()
+        val cutoff = midnight.plusSeconds(30 * 60)
+        val lastMeal = midnight.plusSeconds(10 * 3600)
+        meals += MealEnergy(cutoff, 1550.0)
+        meals += MealEnergy(lastMeal, 400.0)
+        meals += MealEnergy(lastMeal.plusSeconds(3 * 3600), 5.0)
+        now = lastMeal.plusSeconds(4 * 3600)
+        val expected = CalorieFast.Active(lastMeal, lastMeal.plusSeconds(16 * 3600))
+        assertEquals(expected, dynamicGate().status.first())
+        now = cutoff.plusSeconds(16 * 3600)
+        assertEquals(expected, dynamicGate().status.first())
+        meals.removeAt(1)
+        assertEquals(CalorieFast.Open, dynamicGate().status.first())
+    }
+
+    @Test fun `chain of restarts crosses midnight and survives the original days leaving the goal window`() = runBlocking {
+        val duration = rules.value.duration
+        meals += MealEnergy(trigger, 1800.0)
+        val second = trigger.plusSeconds(15 * 3600)
+        val third = second.plusSeconds(15 * 3600)
+        meals += MealEnergy(second, 150.0)
+        meals += MealEnergy(third, 100.0)
+        now = third.plusSeconds(12 * 3600)
+        assertEquals(CalorieFast.Active(third, third.plus(duration)), gate().status.first())
+        rules.value = rules.value.copy(fastBreakingCalories = 101)
+        assertEquals(CalorieFast.Open, gate().status.first())
+        rules.value = rules.value.copy(fastBreakingCalories = 0)
+        meals.removeAt(1)
         assertEquals(CalorieFast.Open, gate().status.first())
     }
 

@@ -524,9 +524,7 @@ fun SettingsScreen(
                     )
                     Spacer(Modifier.size(8.dp))
                 }
-            }
 
-            RevealedRows(visible = lastLogTimerEnabled) {
                 val fastBreakingCalories by vm.fastBreakingCalories.collectAsStateWithLifecycle()
                 // Local edits win over the stored value, so a save landing mid-typing can't reset the field.
                 var tempCalories by remember { mutableStateOf<String?>(null) }
@@ -555,7 +553,9 @@ fun SettingsScreen(
                     )
                     Spacer(Modifier.size(8.dp))
                 }
+            }
 
+            RevealedRows(visible = lastLogTimerEnabled) {
                 // Strict fasting: while the clock sits inside the window below, photo logging
                 // behaves as if it were disabled and re-logging a past food is blocked too
                 // (enforced in MainNav, which owns every logging entry point).

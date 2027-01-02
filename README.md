@@ -26,7 +26,7 @@ Turn on **Intermittent fasting** in **Settings → Fasting** and set your fastin
 
 If a portion would take you over the threshold, Sustenance shows how many calories remain and keeps the review open so you can adjust it. Reaching the threshold exactly saves the meal and starts the fast. While the threshold remains met, Sustenance pauses new food logs until the fasting goal has elapsed from that meal’s recorded time. For example, reaching the threshold at 6 PM with a 16-hour goal pauses logging until 10 AM the next day. Today shows the end time. The daily total resets at midnight, and an active fast continues until it expires. Each day can trigger one fast.
 
-The calculation uses all food calories in Health Connect, including synced meals. Changing or deleting records recalculates the fast. The **Fast-breaking calories** setting only filters meals for the regular timer and notifications. If **Strict fasting** is also on, both restrictions must end before you can log again.
+The calculation uses all food calories in Health Connect, including synced meals. During an active fast, a later meal with at least the **Fast-breaking calories** amount restarts the timer and moves the unlock time to a full fasting goal after that meal. Smaller snacks and zero-calorie drinks do not extend the lock. Changing or deleting records recalculates the fast. If **Strict fasting** is also on, both restrictions must end before you can log again.
 
 ## Food logging
 

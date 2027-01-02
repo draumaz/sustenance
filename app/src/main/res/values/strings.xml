@@ -147,7 +147,7 @@
     <string name="show_last_log_timer">Fasting timer</string>
     <string name="show_last_log_timer_summary">Show how long it\'s been since you last ate</string>
     <string name="fast_breaking_calories">Fast-breaking calories</string>
-    <string name="fast_breaking_calories_summary">Meals under this don\'t end your fast</string>
+    <string name="fast_breaking_calories_summary">Meals below this amount don\'t restart the timer. A qualifying meal during a fast also moves the unlock time.</string>
     <string name="calorie_fast">Intermittent fasting</string>
     <string name="calorie_fast_summary">Pause food logging at your calorie limit and block portions that would exceed it.</string>
     <string name="calorie_fast_limit">Calorie limit</string>
