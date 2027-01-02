@@ -56,7 +56,7 @@ class ScanTest {
             Word("8g", 120, 9, 14), Word("Total Fat", 10, 11, 16), Word("Protein", 0, 30, 13),
         )))
         val scan = NutritionLabelParser.parse(panel, "Label")!!
-        assertTrue(scan.missing.isEmpty())
+        assertEquals(1.0, scan.food.saturatedFat)
         val meal = scan.withDetails(FoodDetails("Bites", "Sam", "half")).food
         assertEquals("Sam Bites", meal.foodItem)
         assertEquals(90.0, meal.calories, 0.001)
@@ -123,56 +123,59 @@ class FoodAnalysisTest {
     private val scan = NutritionLabelParser.parse(panel, "Label")!!
     private val partial = scan.copy(food = scan.food.copy(sodium = null))
     private var calls = 0
-    private var fail = false
     private val model = object : FoodAnalyzer {
         override suspend fun verifyModel() = error("unused")
         override suspend fun summarizeDay(dayReport: String, language: String, finishedDay: Boolean) = error("unused")
         override suspend fun analyzeFoodImages(bitmaps: List<Bitmap>, additionalInfo: String?): Result<FoodNutrients> {
             calls++
-            if (fail) return Result.failure(Exception("offline"))
             return Result.success(scan.food.copy(foodItem = "AI", calories = 10.0, fiber = 3.0, sodium = 150.0))
         }
     }
 
     @Test fun completeLabelOrProductBypassesModel() = runBlocking {
         var reads = 0
-        val coordinator = FoodAnalysisCoordinator(model, "Label") { _, _ -> reads++; scan }
+        val coordinator = FoodAnalysisCoordinator({ model }, "Label") { _, _ -> reads++; scan }
         assertEquals(scan.food, coordinator.analyze(listOf(photo), FoodDetails()).getOrThrow())
         assertEquals(scan.food, coordinator.analyze(emptyList(), FoodDetails(), scan).getOrThrow())
         assertEquals(1, reads)
         assertEquals(0, calls)
     }
 
-    @Test fun supplementPreservesKnownValuesAndLeavesBlanksOnFailure() = runBlocking {
-        val coordinator = FoodAnalysisCoordinator(model, "Label") { _, _ -> partial }
-        val result = coordinator.analyze(listOf(photo), FoodDetails(portion = "20g")).getOrThrow()
-        assertEquals(75.0, result.sodium)
-        assertEquals(0.0, result.fiber)
-        assertEquals(90.0, result.calories, 0.001)
-        assertEquals(setOf(Supplement.SODIUM), result.estimated)
-        fail = true
-        assertNull(coordinator.analyze(emptyList(), FoodDetails(), partial).getOrThrow().sodium)
-        val offline = FoodAnalysisCoordinator(null, "Label") { _, _ -> partial }
-        assertNull(offline.analyze(listOf(photo), FoodDetails()).getOrThrow().sodium)
-        assertEquals(2, calls)
+    @Test fun incompleteLabelSkipsAiForBothPhotoAndLiveReview() = runBlocking {
+        var reads = 0
+        val coordinator = FoodAnalysisCoordinator({ error("AI initialized for a label") }, "Label") { _, _ ->
+            reads++
+            partial
+        }
+        val details = FoodDetails(portion = "20g", notes = "private notes")
+        for (result in listOf(
+            coordinator.analyze(listOf(photo), details).getOrThrow(),
+            coordinator.analyze(emptyList(), details, partial).getOrThrow(),
+        )) {
+            assertNull(result.sodium)
+            assertEquals(0.0, result.fiber)
+            assertEquals(90.0, result.calories, 0.001)
+            assertEquals(FoodSource.LABEL, result.source)
+        }
+        assertEquals(1, reads)
     }
 
     @Test fun onlySinglePhotosUseOcrAndFailuresFallBack() = runBlocking {
         var reads = 0
-        val coordinator = FoodAnalysisCoordinator(model, "Label") { _, _ -> reads++; error("OCR") }
+        val coordinator = FoodAnalysisCoordinator({ model }, "Label") { _, _ -> reads++; error("OCR") }
         for (photos in listOf(listOf(photo), emptyList(), listOf(photo, photo))) {
             assertEquals("AI", coordinator.analyze(photos, FoodDetails(name = "Food")).getOrThrow().foodItem)
         }
         assertEquals(1, reads)
         assertEquals(3, calls)
-        val offline = FoodAnalysisCoordinator(null, "Label") { _, _ -> null }
+        val offline = FoodAnalysisCoordinator({ null }, "Label") { _, _ -> null }
         assertTrue(offline.analyze(listOf(photo), FoodDetails()).exceptionOrNull() is NoUsableLabel)
     }
 
     @Test(expected = CancellationException::class)
     fun cancellationDoesNotFallBack() {
         runBlocking {
-            FoodAnalysisCoordinator(model, "Label") { _, _ -> throw CancellationException() }
+            FoodAnalysisCoordinator({ model }, "Label") { _, _ -> throw CancellationException() }
                 .analyze(listOf(photo), FoodDetails())
         }
     }

@@ -181,7 +181,7 @@
     <string name="time_since_last_ate">Время голодания</string>
     <string name="hour_minute_format">%1$dч %2$dм</string>
     <string name="enable_food_logging">Использовать ИИ для записи еды</string>
-    <string name="food_logging_needs_key">Добавьте ключ для анализа блюд и оценки недостающих данных. Сканирование этикеток и штрихкодов работает без ключа.</string>
+    <string name="food_logging_needs_key">Добавьте ключ для анализа фотографий и описаний блюд. Сканирование этикеток и штрихкодов работает без ключа.</string>
     <string name="api_key">API-ключ</string>
     <string name="hide_api_key">Скрыть API-ключ</string>
     <string name="show_api_key">Показать API-ключ</string>
@@ -409,7 +409,6 @@
     <string name="scan_label_source">С этикетки</string>
     <string name="scan_off_source">Данные Open Food Facts · ODbL</string>
     <string name="scan_history_source">Из истории</string>
-    <string name="scan_estimated">Оценка от %1$s для %2$s</string>
     <string name="scan_missing">Пустые поля означают, что данных нет. Заполните их или оставьте пустыми.</string>
     <string name="scan_no_ai">Снимите американскую таблицу Nutrition Facts крупно или включите ИИ в настройках для других блюд.</string>
     <string name="scan_label_name">Продукт с этикетки</string>
@@ -419,5 +418,5 @@
     <string name="scan_product_detail">%1$s ккал · %2$s · Open Food Facts</string>
     <string name="scan_portion">Проверьте массу порции в граммах перед записью.</string>
     <string name="scan_review">Проверить</string>
-    <string name="scan_ai_notice">Если этикетка не читается или данных не хватает, фото и описание могут быть отправлены ИИ.</string>
+    <string name="scan_ai_notice">ИИ может анализировать отправленные фото и описания. Если этикетка распознана или продукт найден по штрихкоду, ИИ не используется, даже если данных не хватает.</string>
 </resources>

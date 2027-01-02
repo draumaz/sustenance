@@ -181,7 +181,7 @@
     <string name="time_since_last_ate">Time fasting</string>
     <string name="hour_minute_format">%1$dh %2$dm</string>
     <string name="enable_food_logging">Use AI for food logging</string>
-    <string name="food_logging_needs_key">Add a key for meal analysis and missing nutrients. Label and barcode scans work without one.</string>
+    <string name="food_logging_needs_key">Add a key to analyze meal photos and descriptions. Label and barcode scans work without one.</string>
     <string name="api_key">API key</string>
     <string name="hide_api_key">Hide API key</string>
     <string name="show_api_key">Show API key</string>
@@ -405,7 +405,6 @@
     <string name="scan_label_source">Scanned from label</string>
     <string name="scan_off_source">Product data from Open Food Facts · ODbL</string>
     <string name="scan_history_source">Previously logged</string>
-    <string name="scan_estimated">%1$s estimated %2$s</string>
     <string name="scan_missing">Blank nutrients are unknown. Enter a value or leave them out.</string>
     <string name="scan_no_ai">Try a clear US Nutrition Facts label or enable AI in Settings for other foods.</string>
     <string name="scan_label_name">Nutrition label</string>
@@ -415,5 +414,5 @@
     <string name="scan_product_detail">%1$s kcal · %2$s · Open Food Facts</string>
     <string name="scan_portion">Check the portion in grams before logging.</string>
     <string name="scan_review">Review</string>
-    <string name="scan_ai_notice">AI can receive photos and meal details when a label is unreadable or nutrients are missing.</string>
+    <string name="scan_ai_notice">AI can analyze submitted photos and descriptions. Recognized labels and barcode matches skip AI, even if some nutrients are missing.</string>
 </resources>

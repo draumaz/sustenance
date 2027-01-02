@@ -2,7 +2,6 @@ package xyz.draumaz.sustenance.scan
 
 import xyz.draumaz.sustenance.util.FoodDetails
 import xyz.draumaz.sustenance.util.FoodNutrients
-import xyz.draumaz.sustenance.util.Supplement
 
 /** All amounts refer to the same serving. Sodium is in mg, other masses in grams. */
 internal data class ScannedFood(
@@ -58,35 +57,6 @@ internal data class ScannedFood(
             foodItem = name.ifEmpty { food.foodItem },
             checkPortion = weight == null,
         ))
-    }
-
-    val missing: Set<Supplement> get() = buildSet {
-        if (food.fiber == null) add(Supplement.FIBER)
-        if (food.sugar == null) add(Supplement.SUGAR)
-        if (food.saturatedFat == null) add(Supplement.SATURATED_FAT)
-        if (food.sodium == null) add(Supplement.SODIUM)
-    }
-
-    /** Never replace a known value, including an explicit zero, with a model estimate. */
-    fun supplement(estimate: FoodNutrients): FoodNutrients {
-        val weight = Regex("""(?i)(\d+(?:[.,]\d+)?)\s*g""").matchEntire(estimate.servingSize.trim())
-            ?.groupValues?.get(1)?.replace(',', '.')?.toDoubleOrNull() ?: return food
-        if (weight !in 1.0..10000.0) return food
-        val scaled = ScannedFood(weight, estimate).scaledTo(grams).food
-        var result = this
-        for (key in missing) {
-            val updated = with(result.food) {
-                when (key) {
-                    Supplement.FIBER -> copy(fiber = scaled.fiber)
-                    Supplement.SUGAR -> copy(sugar = scaled.sugar)
-                    Supplement.SATURATED_FAT -> copy(saturatedFat = scaled.saturatedFat)
-                    Supplement.SODIUM -> copy(sodium = scaled.sodium)
-                }
-            }
-            val candidate = copy(food = updated)
-            if (candidate.valid()) result = candidate
-        }
-        return result.food.copy(estimated = missing - result.missing, servedModel = estimate.servedModel)
     }
 }
 

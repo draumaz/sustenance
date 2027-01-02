@@ -52,7 +52,7 @@ internal object NutritionLabelAnalyzer {
 internal class NoUsableLabel : Exception()
 
 internal class FoodAnalysisCoordinator(
-    private val analyzer: FoodAnalyzer?,
+    private val createAnalyzer: () -> FoodAnalyzer?,
     private val labelName: String,
     private val read: suspend (Bitmap, String) -> ScannedFood? = NutritionLabelAnalyzer::read,
 ) {
@@ -61,30 +61,17 @@ internal class FoodAnalysisCoordinator(
         details: FoodDetails,
         product: ScannedFood? = null,
     ): Result<FoodNutrients> {
-        val context = details.promptContext()
         val scan = product ?: photos.singleOrNull()?.let {
             runCatchingCancellable { read(it, labelName) }.getOrNull()
         }
         currentCoroutineContext().ensureActive()
-        if (scan == null) {
-            if (analyzer == null || photos.isEmpty() && context == null) return Result.failure(NoUsableLabel())
-            return analyzer.analyzeFoodImages(photos, context)
-        }
+        // A matched barcode or readable panel is enough for review. Missing fields
+        // stay editable, and neither the scan nor the notes go to an AI provider.
+        if (scan != null) return Result.success(scan.withDetails(details).food)
 
-        val base = scan.withDetails(details)
-        if (analyzer == null || base.missing.isEmpty()) return Result.success(base.food)
-        val prompt = with(base.food) {
-            """Food: $foodItem
-              |Amount consumed: $servingSize
-              |Known totals for this amount: $calories kcal, protein ${protein}g, total carbs ${carbs}g, fat ${fat}g.
-              |Estimate the missing ${base.missing.joinToString()} for exactly this amount. Use the usual JSON format.
-              |Notes: ${details.notes}
-            """.trimMargin()
-        }
-        // A refused or failed supplement must never discard a usable label.
-        val estimate = runCatchingCancellable {
-            analyzer.analyzeFoodImages(photos, prompt).getOrThrow()
-        }.getOrNull()
-        return Result.success(estimate?.let { base.supplement(it) } ?: base.food)
+        val context = details.promptContext()
+        if (photos.isEmpty() && context == null) return Result.failure(NoUsableLabel())
+        val analyzer = createAnalyzer() ?: return Result.failure(NoUsableLabel())
+        return analyzer.analyzeFoodImages(photos, context)
     }
 }

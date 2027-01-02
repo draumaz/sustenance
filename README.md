@@ -37,7 +37,7 @@ Tap **+ Log** on Today. Both scanning options open an editable Nutrition Facts r
 - **Label photo** — Frame one US Nutrition Facts panel, including the serving size in grams, calories, total fat, total carbohydrate and protein. Hold still until the label glows and a compact Nutrition Facts panel replaces the detail fields. Tap **Review** to expand it, or dismiss it to return to the fields. You can also submit a single photo from the camera, gallery or share sheet. Label recognition runs on your device even when barcode suggestions are off. Check the name and amount before saving. Dual-column panels and liquid-only serving sizes are unsupported.
 - **Barcode** — Hold the camera over a UPC or EAN until a suggestion appears. Use the usual submit button, now labeled **Review**, to open the product. Dismiss the suggestion to photograph the label instead. The review starts with one serving when available, otherwise 100 g.
 - **Autofill** — Barcode matches fill in the available name, brand, portion and serving description. Your edits take priority. Dismissing the suggestion removes only the autofilled values.
-- **Missing values** — With AI enabled and configured, Sustenance asks for estimates of missing fiber, sugars, saturated fat or sodium. It keeps the scanned values, including zeros. If estimates are unavailable, you can fill in the blanks or leave them out of Health Connect.
+- **Missing values** — Review keeps printed zeros and leaves unknown nutrients blank. Enter the missing amounts yourself or leave them out of Health Connect.
 
 ### Set up an optional provider
 
@@ -58,7 +58,7 @@ For OpenRouter, OpenAI, and Anthropic, **Browse models** lists image-capable mod
 
 ### Log a meal
 
-With AI configured, ordinary food photos and unreadable labels go to your selected provider. A complete label skips AI entirely.
+With AI configured, ordinary food photos and unreadable labels go to your selected provider. Recognized labels and barcode matches skip AI even when some nutrients are missing.
 
 - **Batch mode** lets you combine photos, add details such as portion sizes, or describe a meal entirely in text. Turn on **Always batch** to start in this mode every time you tap **+ Log**.
 - **History** lets you search for a previous meal and log it again without another AI request. Long-press a food to pin or unpin it.
@@ -92,7 +92,7 @@ The optional [Go and SQLite server](server/README.md) syncs meals, weight record
 
 - Sustenance reads nutrition, total calories burned, and weight from Health Connect with your permission. Logging meals requires nutrition write access. Sync can also request write access for weight and calories burned. Background reads and older history have separate permissions.
 - **Settings → Logging → Barcode suggestions** is on by default. Stable barcode numbers go to [Open Food Facts](https://world.openfoodfacts.org/) for product data ([ODbL terms](https://world.openfoodfacts.org/terms-of-use)). Camera frames stay on the device.
-- AI logging sends submitted photos and typed descriptions to the provider you select. For missing nutrients, it can send the submitted label photo or the matched product details and known nutrients. Requesting a summary sends your goals, daily totals, and meal details to that provider.
+- AI logging sends submitted meal photos and descriptions to your selected provider when there is no usable scan. Recognized labels and matched products go directly to review. Requesting a summary sends your goals, daily totals, and meal details to that provider.
 - Sustenance stores your API keys, self-hosted URL, and daily summary locally and excludes them from Android backups and server sync.
 
 ## Tech

@@ -61,7 +61,6 @@ import xyz.draumaz.sustenance.data.GoalCatalog
 import xyz.draumaz.sustenance.data.Metric
 import xyz.draumaz.sustenance.util.FoodNutrients
 import xyz.draumaz.sustenance.util.FoodSource
-import xyz.draumaz.sustenance.util.Supplement
 import java.time.Instant
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -388,18 +387,6 @@ fun FoodReviewDialog(
         }
         Text(source, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         if (nutrients.checkPortion) Text(stringResource(R.string.scan_portion), style = MaterialTheme.typography.bodySmall)
-        if (nutrients.estimated.isNotEmpty()) {
-            val names = nutrients.estimated.map {
-                stringResource(when (it) {
-                    Supplement.FIBER -> R.string.nutrition_fiber
-                    Supplement.SUGAR -> R.string.nutrition_sugars
-                    Supplement.SATURATED_FAT -> R.string.metric_saturated_fat
-                    Supplement.SODIUM -> R.string.nutrition_sodium
-                })
-            }
-            Text(stringResource(R.string.scan_estimated, estimateAuthor, names.joinToString()),
-                style = MaterialTheme.typography.bodySmall)
-        }
         if (listOf(fiber, sugar, sodium, satFat).any { it.isBlank() }) {
             Text(stringResource(R.string.scan_missing), style = MaterialTheme.typography.bodySmall)
         }

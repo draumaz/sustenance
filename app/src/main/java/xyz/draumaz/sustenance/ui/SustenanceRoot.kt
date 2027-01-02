@@ -618,14 +618,14 @@ private fun MainNav(
     }
 
     suspend fun analyzePhotos(photos: List<Bitmap>, selected: ScannedFood? = null) {
-        val analyzer = aiConfig?.analyzer()
+        val config = aiConfig
         // Capture the source before analysis removes the camera and its toolbar.
         val origin = when (selected?.food?.source) {
             FoodSource.LABEL -> labelBounds
             FoodSource.OPEN_FOOD_FACTS -> itemBounds
             else -> null
         }
-        val coordinator = FoodAnalysisCoordinator(analyzer, appContext.getString(R.string.scan_label_name))
+        val coordinator = FoodAnalysisCoordinator({ config?.analyzer() }, appContext.getString(R.string.scan_label_name))
         val localPhotos = photos.filter { it !in capturedBitmaps }
         isAnalyzing = true
         try {

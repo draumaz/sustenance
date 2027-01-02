@@ -1,7 +1,6 @@
 package xyz.draumaz.sustenance.util
 
 enum class FoodSource { AI, LABEL, OPEN_FOOD_FACTS, HISTORY }
-enum class Supplement { FIBER, SUGAR, SATURATED_FAT, SODIUM }
 
 /** Unreported secondary nutrients stay null through review, scaling and Health Connect. */
 data class FoodNutrients(
@@ -25,5 +24,4 @@ data class FoodNutrients(
     val servedModel: String? = null,
     val source: FoodSource = FoodSource.AI,
     val checkPortion: Boolean = false,
-    val estimated: Set<Supplement> = emptySet(),
 )
